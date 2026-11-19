@@ -74,6 +74,9 @@ def main(src, dst):
     for t in board.GetTracks():
         if t.GetClass() == "PCB_VIA":
             fixed.append(box(t.GetBoundingBox()))
+    for d in board.GetDrawings():                    # board-level silkscreen, e.g. the name and date text
+        if d.GetLayer() == pcbnew.F_SilkS:
+            fixed.append(box(d.GetBoundingBox()))
 
     def candidates(fp):
         ref = fp.Reference()

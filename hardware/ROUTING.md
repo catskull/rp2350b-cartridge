@@ -25,7 +25,7 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 
 ## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
 
-KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 408 track segments, 103 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 408 track segments, 101 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
 
 1. Autorouted, in this order: finger-side nets (F.Cu only, bus mode), module-side A0-A15 and D0-D7, then CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD (B.Cu preferred), then power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals, then GND into the pours. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
 2. `prewire_address.py` replaced GB_A0-GB_A15 with a scripted bundle: concentric octagons around the screw post, the other lines stacked outside them at 0.42 mm pitch, 45 deg chamfers on every corner.
@@ -38,6 +38,7 @@ KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen,
 8. No via-in-pad: `dogbone_vias.py` moved 22 vias off their pads (dog-bones), and RN5 pins 5-7 and RN6 pin 8 were done by hand: +5V_CART's diagonal toward finger 1 now turns at y 113 and comes down x 127.0 to make room above RN5, /nCS and /nRD reach vias right of RN5, /nWR's via sits above pin 7. Moving vias fenced off pieces of the GND pours; `stitch_islands.py` added 3 GND stitching vias to rejoin them. Every same-net via is at least 0.25 mm from its pad.
 9. `octilinear.py` straightened the 25 segments (11 on B.Cu) that the via moves had left at odd angles; every segment on both layers is now horizontal, vertical or 45 deg (worst error 0.01 deg); pin 31's B.Cu run realigned on its via's x after the via moved.
 10. GND stitching: `stitch_islands.py --grid 5` added 40 GND vias on a 5 mm lattice wherever both pours have room (none under the module, each at least 0.25 mm from any pad), so the top and back pours are tied together across the whole board rather than through a handful of vias. A second pass fills the pockets KiCad had dropped (pour pieces fenced off by tracks, with no GND copper of their own, which KiCad deletes as islands): the first fill keeps every piece, 6 pockets got a GND via, and 13 more lattice vias went into the newly filled areas, including beside RN5 and along the right edge by JP1.
+11. Board text on F.Silkscreen, top-left corner, 0.9 mm: "RP2350B Cart" / "Nov. 19 2026". The two lattice stitching vias in that corner's top row (x 126.95 and 131.95, y 75.7) were removed to make room; `place_refs.py` now treats board-level silkscreen as an obstacle.
 
 The bus pitch (0.42 mm address, 0.65 mm data) is below what the pour can fill, so each bus is a solid band and the pour lies in large areas either side of it instead of slivers between tracks.
 
