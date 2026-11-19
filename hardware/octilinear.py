@@ -4,7 +4,7 @@
 A segment A->B at an odd angle becomes A->C->B, where one leg is 45 deg and the other straight. Of the two
 choices for C (diagonal first or straight first), the one used clears other nets' copper by CLEARANCE, makes
 no acute corner with the tracks already meeting at A and B, and best continues their direction.
-Segments with no valid choice are reported. Run DRC afterwards.
+Segments with no valid choice are reported. Exact duplicate segments are removed first. Run DRC afterwards.
 
 Run with KiCad's Python (it needs pcbnew); it refills the zones before saving.
   /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
@@ -16,7 +16,7 @@ import sys
 import pcbnew
 
 CLEARANCE = 0.2
-TOL_DEG = 1.0        # a segment within this of a multiple of 45 deg counts as clean
+TOL_DEG = 0.05       # a segment within this of a multiple of 45 deg counts as clean
 
 
 def mm(v):
@@ -88,6 +88,18 @@ def main(src, dst):
                     out.append(pt(f))
         return out
 
+    seen, dupes = set(), []                      # exact duplicate segments go first
+    for t in board.GetTracks():
+        if t.GetClass() == "PCB_VIA":
+            continue
+        a, b = pt(t.GetStart()), pt(t.GetEnd())
+        k = (t.GetNetname(), t.GetLayer(), tuple(sorted([(round(a[0], 3), round(a[1], 3)), (round(b[0], 3), round(b[1], 3))])))
+        if k in seen:
+            dupes.append(t)
+        seen.add(k)
+    for t in dupes:
+        board.Delete(t)
+
     fixed, failed = 0, []
     for t in [t for t in board.GetTracks() if t.GetClass() != "PCB_VIA"]:
         a, b = pt(t.GetStart()), pt(t.GetEnd())
@@ -125,7 +137,7 @@ def main(src, dst):
         n.SetNet(t.GetNet())
         board.Add(n)
         fixed += 1
-    print(f"straightened {fixed} segment(s)")
+    print(f"removed {len(dupes)} duplicate segment(s); straightened {fixed} segment(s)")
     for f in failed:
         print("no clean option:", f)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
