@@ -1102,28 +1102,29 @@ DONOR = {
     ("PJ-327C-4A", PJ327): 2,
 }
 
-# Everything else is bought, Digi-Key preferred. Digi-Key numbers are filled in only where checked
-# (2026-11-19); Digi-Key's BOM upload matches on the Manufacturer Part Number when the number is blank.
+# Everything else is bought, Digi-Key preferred. Digi-Key numbers are the cut-tape ones, checked in stock
+# (2026-11-19); a bare MPN makes Digi-Key pick a full reel or report a duplicate, so fill them all in.
 BUY = {  # part key -> (manufacturer, MPN, Digi-Key PN, note)
     ("Core2350B2", "mgb:Waveshare_Core2350B2"): ("Waveshare", "Core2350B2", "", "buy from Waveshare (+ FPC USB adapter)"),
-    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): ("Texas Instruments", "TXS0108EPWR", "296-23011-1-ND", ""),
+    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): ("Texas Instruments", "TXS0108EPWR", "296-23011-1-ND",
+                                                     "lifted off Amazon breakout boards (marked YF08E)"),
     ("BSS138", "Package_TO_SOT_SMD:SOT-23"): ("onsemi", "BSS138", "BSS138CT-ND", ""),
     ("BAV99", "Package_TO_SOT_SMD:SOT-23"): ("onsemi", "BAV99LT1G", "BAV99LT1GOSCT-ND", ""),
     ("SS14", "Diode_SMD:D_SMA"): ("onsemi", "SS14", "SS14CT-ND", ""),
-    ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): ("Panasonic", "EXB-38V331JV", "",
+    ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): ("Panasonic", "EXB-38V331JV", "Y9331CT-ND",
                                                       "4 x 0603 elements in a 1206 convex body, isolated"),
     ("330", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07330RL", "", ""),
     ("5.1k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-075K1L", "311-5.10KHRCT-ND", ""),
     ("1k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-071KL", "311-1.00KHRCT-ND", ""),
-    ("220", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07220RL", "", ""),
-    ("100k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07100KL", "", ""),
+    ("220", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07220RL", "311-220HRCT-ND", ""),
+    ("100k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "AC0603FR-07100KL", "311-100KLDCT-ND", ""),
     ("10k", "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical"): ("Bourns", "TC33X-2-103E", "TC33X-103ECT-ND", ""),
-    ("10uF", "Capacitor_SMD:C_0805_2012Metric"): ("Samsung Electro-Mechanics", "CL21A106KAYNNNE", "1276-2891-1-ND",
+    ("10uF", "Capacitor_SMD:C_0805_2012Metric"): ("Taiyo Yuden", "TMK212BBJ106KG-T", "587-2985-1-ND",
                                                  "25 V X5R"),
-    ("100nF", "Capacitor_SMD:C_0603_1608Metric"): ("Samsung Electro-Mechanics", "CL10B104KB8NNNC", "1276-1000-1-ND",
+    ("100nF", "Capacitor_SMD:C_0603_1608Metric"): ("KEMET", "C0603C104K5RACTU", "399-C0603C104K5RACTUCT-ND",
                                                   "50 V X7R"),
-    ("10nF", "Capacitor_SMD:C_0603_1608Metric"): ("Murata", "GRM1885C1H103JA01D", "490-9666-1-ND", "C0G, audio filter"),
-    ("1uF", "Capacitor_SMD:C_1210_3225Metric"): ("Wurth Elektronik", "885012209047", "", "X7R 50 V: ~1.65 V DC bias, little capacitance loss"),
+    ("10nF", "Capacitor_SMD:C_0603_1608Metric"): ("Murata", "GRT1885C1H103JA02D", "490-GRT1885C1H103JA02DCT-ND", "C0G, audio filter"),
+    ("1uF", "Capacitor_SMD:C_1210_3225Metric"): ("Wurth Elektronik", "885012209047", "732-7744-1-ND", "X7R 50 V: ~1.65 V DC bias, little capacitance loss"),
     # 330 uF / 10 V polymer tantalum is only stocked in the 4.3 mm X case; HW-P4 allows 220-330 uF, so the
     # 220 uF / 10 V D case (7343-31, within the 3.1 mm limit) is ordered for these footprints.
     ("330uF 10V", "Capacitor_Tantalum_SMD:CP_EIA-7343-31_Kemet-D"): ("KEMET", "T520D227M010ATE018", "399-4045-1-ND",
@@ -1132,7 +1133,8 @@ BUY = {  # part key -> (manufacturer, MPN, Digi-Key PN, note)
 
 
 ORDER_BOARDS = 3   # boards to buy for (OSH Park makes them in threes)
-ORDER_DNP = True   # also order the parts that are not fitted by default (the hold-up caps)
+ORDER_DNP = False  # also order the parts that are not fitted by default (the hold-up caps: ~$2 each, skipped)
+ORDER_ELSEWHERE = {("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass")}  # bought outside Digi-Key
 ORDER_SPARES = {   # extra per line beyond ORDER_BOARDS' worth: small parts get lost
     ("10uF", "Capacitor_SMD:C_0805_2012Metric"): 2,
     ("100nF", "Capacitor_SMD:C_0603_1608Metric"): 8,
@@ -1141,13 +1143,12 @@ ORDER_SPARES = {   # extra per line beyond ORDER_BOARDS' worth: small parts get 
     ("SS14", "Diode_SMD:D_SMA"): 1,
     ("BAV99", "Package_TO_SOT_SMD:SOT-23"): 2,
     ("BSS138", "Package_TO_SOT_SMD:SOT-23"): 2,
-    ("5.1k", "Resistor_SMD:R_0603_1608Metric"): 8,
+    ("5.1k", "Resistor_SMD:R_0603_1608Metric"): 13,  # 25 costs less than 20
     ("220", "Resistor_SMD:R_0603_1608Metric"): 7,
-    ("1k", "Resistor_SMD:R_0603_1608Metric"): 11,
+    ("1k", "Resistor_SMD:R_0603_1608Metric"): 16,  # 25 costs less than 20
     ("100k", "Resistor_SMD:R_0603_1608Metric"): 7,
     ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): 2,
     ("10k", "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical"): 1,
-    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): 1,
 }
 
 
@@ -1162,7 +1163,7 @@ def write_digikey_order(rows):
         if not buy or (dnp and not ORDER_DNP):
             continue
         mfr, mpn, dk, note = BUY[part_key(val, fpn)]
-        if mfr == "Waveshare":
+        if mfr == "Waveshare" or part_key(val, fpn) in ORDER_ELSEWHERE:
             continue   # not a Digi-Key part
         qty = buy * ORDER_BOARDS + ORDER_SPARES.get(part_key(val, fpn), 0)
         desc = f"{val} {fpn.split(':')[-1]}" + (f" ({note})" if note else "")

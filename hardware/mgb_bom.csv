@@ -1,19 +1,19 @@
 Qty,Designators,Value,Footprint,Fitted,From Arduinoboy,To buy,Manufacturer,MPN,Digi-Key PN,Note
-1,C1,10uF,C_0805_2012Metric,yes,,1,Samsung Electro-Mechanics,CL21A106KAYNNNE,1276-2891-1-ND,25 V X5R
-4,C3 C4 C5 C6,100nF,C_0603_1608Metric,yes,,4,Samsung Electro-Mechanics,CL10B104KB8NNNC,1276-1000-1-ND,50 V X7R
-2,C7 C8,10nF,C_0603_1608Metric,yes,,2,Murata,GRM1885C1H103JA01D,490-9666-1-ND,"C0G, audio filter"
-1,C9,1uF,C_1210_3225Metric,yes,,1,Wurth Elektronik,885012209047,,"X7R 50 V: ~1.65 V DC bias, little capacitance loss"
+1,C1,10uF,C_0805_2012Metric,yes,,1,Taiyo Yuden,TMK212BBJ106KG-T,587-2985-1-ND,25 V X5R
+4,C3 C4 C5 C6,100nF,C_0603_1608Metric,yes,,4,KEMET,C0603C104K5RACTU,399-C0603C104K5RACTUCT-ND,50 V X7R
+2,C7 C8,10nF,C_0603_1608Metric,yes,,2,Murata,GRT1885C1H103JA02D,490-GRT1885C1H103JA02DCT-ND,"C0G, audio filter"
+1,C9,1uF,C_1210_3225Metric,yes,,1,Wurth Elektronik,885012209047,732-7744-1-ND,"X7R 50 V: ~1.65 V DC bias, little capacitance loss"
 1,D1,SS14,D_SMA,yes,,1,onsemi,SS14,SS14CT-ND,
 1,D2,BAV99,SOT-23,yes,,1,onsemi,BAV99LT1G,BAV99LT1GOSCT-ND,
 1,J2,MIDI_IN,Jack_3.5mm_PJ-327C-4A,yes,1,,,,,
 1,Q1,BSS138,SOT-23,yes,,1,onsemi,BSS138,BSS138CT-ND,
 4,R6 R7 R8 R27,5.1k,R_0603_1608Metric,yes,,4,Yageo,RC0603FR-075K1L,311-5.10KHRCT-ND,
-1,R9,220,R_0603_1608Metric,yes,,1,Yageo,RC0603FR-07220RL,,
+1,R9,220,R_0603_1608Metric,yes,,1,Yageo,RC0603FR-07220RL,311-220HRCT-ND,
 3,R14 R15 R17,1k,R_0603_1608Metric,yes,,3,Yageo,RC0603FR-071KL,311-1.00KHRCT-ND,
-1,R16,100k,R_0603_1608Metric,yes,,1,Yageo,RC0603FR-07100KL,,
-6,RN1 RN2 RN3 RN4 RN5 RN6,4x330R,R_Array_Convex_4x0603,yes,,6,Panasonic,EXB-38V331JV,,"4 x 0603 elements in a 1206 convex body, isolated"
+1,R16,100k,R_0603_1608Metric,yes,,1,Yageo,AC0603FR-07100KL,311-100KLDCT-ND,
+6,RN1 RN2 RN3 RN4 RN5 RN6,4x330R,R_Array_Convex_4x0603,yes,,6,Panasonic,EXB-38V331JV,Y9331CT-ND,"4 x 0603 elements in a 1206 convex body, isolated"
 1,RV1,10k,Potentiometer_Bourns_TC33X_Vertical,yes,,1,Bourns,TC33X-2-103E,TC33X-103ECT-ND,
 1,U1,Core2350B2,Waveshare_Core2350B2,yes,,1,Waveshare,Core2350B2,,buy from Waveshare (+ FPC USB adapter)
-1,U2,TXS0108EPWR,TSSOP-20_TXS0108E_Bypass,yes,,1,Texas Instruments,TXS0108EPWR,296-23011-1-ND,
+1,U2,TXS0108EPWR,TSSOP-20_TXS0108E_Bypass,yes,,1,Texas Instruments,TXS0108EPWR,296-23011-1-ND,lifted off Amazon breakout boards (marked YF08E)
 1,U3,TLP2361,SO-6_TLP2361,yes,1,,,,,
 3,C2 C10 C11,330uF 10V,CP_EIA-7343-31_Kemet-D,DNP,,3,KEMET,T520D227M010ATE018,399-4045-1-ND,"optional hold-up: 220 uF 10 V polymer tantalum, D case (7343-31)"
