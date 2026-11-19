@@ -11,6 +11,7 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 | `mgb.kicad_dru` | Custom DRC rule: allows a single thermal spoke on three hemmed-in GND pads (R6, C6, U1 pad 17). |
 | `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post, plus RN5's four control lines to fingers 2-5. Already applied to the board. |
 | `prewire_data.py` | Draws the data bus (D0-D7, GB_D0-GB_D7) as straight lanes through U2. Already applied to the board. |
+| `place_refs.py` | Places every reference designator clear of part bodies, pads, vias, other silk and the board edge. Rerun it after moving parts. |
 | `tidy_corners.py` | Chamfers every 90 deg track corner at 45 deg and lists acute ones. Run it after any rerouting, then DRC. |
 | `mgb.kicad_sch`, `mgb.net` | Schematic and netlist. Footprint `path`s in the board match the schematic symbol UUIDs. |
 | `mgb.kicad_pro` | Net classes and minimum design rules (below). |
@@ -28,6 +29,7 @@ KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen,
 3. `prewire_data.py` replaced D0-D7 and GB_D0-GB_D7 with straight lanes through U2 (no F.Cu under its body except TXS_OE clipping the corner by ~0.1 mm), and cleared +3V3, +5V_CART, TXS_OE and GND around U2; those four were then autorouted again and the pours refilled.
 4. Hand edits: /nWR runs beside /nCS and /nRD as one B.Cu bundle into RN5 (it used to swing wide and enclose an unfilled GND island); /CLK's shoulder run moved up to y 123.6; +5V_CART runs C1 to U2 on B.Cu at a full 0.5 mm at y 124.25; VBUS is a straight trunk through the hold-up caps C11/C10/C2 to D1 and the module; a staircase of ~50 tiny +3V3 segments beside the module is one straight run.
 5. Edge-side fan-outs: A0-A6 converge from RN1 and RN2 into a 0.42 mm bundle snug against the post wraps (one band of 11 lines around the post's left side) and fan out to their fingers in the last ~6 mm; GB_D0-GB_D7 (`prewire_data.py --edge-only`) and RN5's lines stay at pin pitch and fan out just above the fingers too.
+7. Designators placed by `place_refs.py`. To fit C10's, the hold-up caps were spread: C11 moved up 1 mm and C2 down 1 mm (VBUS trunk redrawn); the three cap labels are 0.8 mm, above their caps; every other designator is 1.0 mm. DRC has no silkscreen warnings except J2's outline crossing the board edge (the jack overhangs on purpose).
 6. `tidy_corners.py`: every remaining 90 deg corner chamfered (including /MIDI_IN_SINK under U3, which must pass under the optocoupler to cross /OPTO_A).
 
 The bus pitch (0.42 mm address, 0.65 mm data) is below what the pour can fill, so each bus is a solid band and the pour lies in large areas either side of it instead of slivers between tracks.
