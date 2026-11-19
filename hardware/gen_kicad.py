@@ -1095,55 +1095,76 @@ def part_key(val, fpn):
     return ("PJ-327C-4A", fpn) if fpn == PJ327 else (val, fpn)
 
 
-# Parts available by desoldering the user's own Arduinoboy Pro v2 (quantities from its PCBWay BOM).
+# Parts taken from the user's own Arduinoboy Pro v2 instead of bought. The user chose (2026-11-19) to buy
+# everything else new; the TLP2361 and the PJ-327C-4A jack are sourced outside the Digi-Key order.
 DONOR = {
-    ("100nF", "Capacitor_SMD:C_0603_1608Metric"): 5,
-    ("10uF", "Capacitor_SMD:C_0805_2012Metric"): 1,
-    ("1k", "Resistor_SMD:R_0603_1608Metric"): 2,
-    ("220", "Resistor_SMD:R_0603_1608Metric"): 3,
-    ("22", "Resistor_SMD:R_0603_1608Metric"): 2,
-    ("5.1k", "Resistor_SMD:R_0603_1608Metric"): 2,
-    ("BAV99", "Package_TO_SOT_SMD:SOT-23"): 1,
     ("TLP2361", "mgb:SO-6_TLP2361"): 1,
     ("PJ-327C-4A", PJ327): 2,
 }
 
-# Everything else is bought, Digi-Key preferred. Digi-Key numbers are filled in only where checked.
+# Everything else is bought, Digi-Key preferred. Digi-Key numbers are filled in only where checked
+# (2026-11-19); Digi-Key's BOM upload matches on the Manufacturer Part Number when the number is blank.
 BUY = {  # part key -> (manufacturer, MPN, Digi-Key PN, note)
     ("Core2350B2", "mgb:Waveshare_Core2350B2"): ("Waveshare", "Core2350B2", "", "buy from Waveshare (+ FPC USB adapter)"),
-    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): ("Texas Instruments", "TXS0108EPWR", "", ""),
-    ("BSS138", "Package_TO_SOT_SMD:SOT-23"): ("onsemi", "BSS138", "", ""),
+    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): ("Texas Instruments", "TXS0108EPWR", "296-23011-1-ND", ""),
+    ("BSS138", "Package_TO_SOT_SMD:SOT-23"): ("onsemi", "BSS138", "BSS138CT-ND", ""),
+    ("BAV99", "Package_TO_SOT_SMD:SOT-23"): ("onsemi", "BAV99LT1G", "BAV99LT1GOSCT-ND", ""),
     ("SS14", "Diode_SMD:D_SMA"): ("onsemi", "SS14", "SS14CT-ND", ""),
-    ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): ("Panasonic", "EXB-38V331JV", "", "4x0603 convex, isolated"),
+    ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): ("Panasonic", "EXB-38V331JV", "",
+                                                      "4 x 0603 elements in a 1206 convex body, isolated"),
     ("330", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07330RL", "", ""),
     ("5.1k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-075K1L", "311-5.10KHRCT-ND", ""),
-    ("1k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-071KL", "", ""),
+    ("1k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-071KL", "311-1.00KHRCT-ND", ""),
+    ("220", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07220RL", "", ""),
     ("100k", "Resistor_SMD:R_0603_1608Metric"): ("Yageo", "RC0603FR-07100KL", "", ""),
     ("10k", "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical"): ("Bourns", "TC33X-2-103E", "TC33X-103ECT-ND", ""),
-    ("10nF", "Capacitor_SMD:C_0603_1608Metric"): ("Murata", "GRM1885C1H103JA01D", "", "C0G, audio filter"),
+    ("10uF", "Capacitor_SMD:C_0805_2012Metric"): ("Samsung Electro-Mechanics", "CL21A106KAYNNNE", "1276-2891-1-ND",
+                                                 "25 V X5R"),
+    ("100nF", "Capacitor_SMD:C_0603_1608Metric"): ("Samsung Electro-Mechanics", "CL10B104KB8NNNC", "1276-1000-1-ND",
+                                                  "50 V X7R"),
+    ("10nF", "Capacitor_SMD:C_0603_1608Metric"): ("Murata", "GRM1885C1H103JA01D", "490-9666-1-ND", "C0G, audio filter"),
     ("1uF", "Capacitor_SMD:C_1210_3225Metric"): ("Wurth Elektronik", "885012209047", "", "X7R 50 V: ~1.65 V DC bias, little capacitance loss"),
-    ("330uF 10V", "Capacitor_Tantalum_SMD:CP_EIA-7343-31_Kemet-D"): ("", "", "", "optional hold-up: polymer tantalum, 220-330 uF, 10 V, 7343-31 D case, <= 3.1 mm tall"),
+    # 330 uF / 10 V polymer tantalum is only stocked in the 4.3 mm X case; HW-P4 allows 220-330 uF, so the
+    # 220 uF / 10 V D case (7343-31, within the 3.1 mm limit) is ordered for these footprints.
+    ("330uF 10V", "Capacitor_Tantalum_SMD:CP_EIA-7343-31_Kemet-D"): ("KEMET", "T520D227M010ATE018", "399-4045-1-ND",
+                                                                      "optional hold-up: 220 uF 10 V polymer tantalum, D case (7343-31)"),
 }
 
 
-ORDER_BOARDS = 1   # boards to buy for; the donor Arduinoboy Pro covers its parts for one board only
-ORDER_SPARES = {"Resistor_SMD:R_0603_1608Metric": 5, "Capacitor_SMD:C_0603_1608Metric": 5,
-                "Resistor_SMD:R_Array_Convex_4x0603": 1}   # extra per line: small parts get lost
+ORDER_BOARDS = 3   # boards to buy for (OSH Park makes them in threes)
+ORDER_DNP = True   # also order the parts that are not fitted by default (the hold-up caps)
+ORDER_SPARES = {   # extra per line beyond ORDER_BOARDS' worth: small parts get lost
+    ("10uF", "Capacitor_SMD:C_0805_2012Metric"): 2,
+    ("100nF", "Capacitor_SMD:C_0603_1608Metric"): 8,
+    ("10nF", "Capacitor_SMD:C_0603_1608Metric"): 4,
+    ("1uF", "Capacitor_SMD:C_1210_3225Metric"): 1,
+    ("SS14", "Diode_SMD:D_SMA"): 1,
+    ("BAV99", "Package_TO_SOT_SMD:SOT-23"): 2,
+    ("BSS138", "Package_TO_SOT_SMD:SOT-23"): 2,
+    ("5.1k", "Resistor_SMD:R_0603_1608Metric"): 8,
+    ("220", "Resistor_SMD:R_0603_1608Metric"): 7,
+    ("1k", "Resistor_SMD:R_0603_1608Metric"): 11,
+    ("100k", "Resistor_SMD:R_0603_1608Metric"): 7,
+    ("4x330R", "Resistor_SMD:R_Array_Convex_4x0603"): 2,
+    ("10k", "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical"): 1,
+    ("TXS0108EPWR", "mgb:TSSOP-20_TXS0108E_Bypass"): 1,
+}
 
 
 def write_digikey_order(rows):
-    """mgb_digikey_order.csv: fitted parts to buy, in Digi-Key BOM Manager upload format (map the columns
-    on upload; Digi-Key matches on Manufacturer Part Number when the Digi-Key number is blank)."""
+    """mgb_digikey_order.csv: parts to buy for ORDER_BOARDS boards plus spares (and the not-fitted parts if
+    ORDER_DNP), in Digi-Key BOM Manager upload format (map the columns on upload; Digi-Key matches on
+    Manufacturer Part Number when the Digi-Key number is blank)."""
     import csv
     path = os.path.join(HERE, f"{PROJECT}_digikey_order.csv")
     lines = []
     for (dnp, val, fpn), refs, buy in rows:
-        if dnp or not buy:
+        if not buy or (dnp and not ORDER_DNP):
             continue
         mfr, mpn, dk, note = BUY[part_key(val, fpn)]
         if mfr == "Waveshare":
             continue   # not a Digi-Key part
-        qty = buy * ORDER_BOARDS + ORDER_SPARES.get(fpn, 0)
+        qty = buy * ORDER_BOARDS + ORDER_SPARES.get(part_key(val, fpn), 0)
         desc = f"{val} {fpn.split(':')[-1]}" + (f" ({note})" if note else "")
         lines.append([qty, mpn, mfr, dk, " ".join(refs), desc])
     with open(path, "w", newline="") as fh:
