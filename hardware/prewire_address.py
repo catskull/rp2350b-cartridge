@@ -173,8 +173,8 @@ JOG_END_Y = 109.6              # the line nearest its pad finishes its jog here 
 RN_TOP_X = {i: PAD_X[i] for i in range(16)}   # module-side pad i sits above edge-side pad i
 # A0 wraps module pad 1 (GND), which leaves that pad in a pocket the pour cannot reach; it gets a stub
 # straight down to a GND via. A0's jog (y - x = A0_JOG_K) sits low enough to clear the via by 0.2 mm.
-PAD1_VIA = (MOD_COL0, 107.3)
-A0_JOG_K = -28.2
+PAD1_VIA = (MOD_COL0, 107.35)     # 0.27 mm below the pad: room for a solder-mask dam
+A0_JOG_K = -28.1
 MOD_PAD = {0: (MOD_COL0, MOD_INNER_Y), 15: (MOD_COL0 + 8 * MOD_PITCH, MOD_OUTER_Y)}
 for _m in range(1, 8):
     MOD_PAD[2 * _m - 1] = (MOD_COL0 + _m * MOD_PITCH, MOD_INNER_Y)
@@ -243,7 +243,7 @@ def main(src, dst):
             board.Add(t)
     # module pad 1 (GND) -> its via, replacing any earlier copy
     def at_via(p):
-        return abs(pcbnew.ToMM(p.x) - PAD1_VIA[0]) < 0.01 and abs(pcbnew.ToMM(p.y) - PAD1_VIA[1]) < 0.01
+        return abs(pcbnew.ToMM(p.x) - PAD1_VIA[0]) < 0.1 and abs(pcbnew.ToMM(p.y) - PAD1_VIA[1]) < 0.1
 
     for t in [t for t in board.GetTracks() if t.GetNetname() == "GND" and (at_via(t.GetStart()) or at_via(t.GetEnd()))]:
         board.Delete(t)

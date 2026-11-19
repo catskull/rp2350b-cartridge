@@ -12,6 +12,8 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 | `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post, plus RN5's four control lines to fingers 2-5, and the 16 module-side address lines (A0-A15) straight into the tops of RN1-RN4. Already applied to the board. |
 | `prewire_data.py` | Draws the data bus (D0-D7, GB_D0-GB_D7) as straight lanes through U2. Already applied to the board. |
 | `place_refs.py` | Places every reference designator clear of part bodies, pads, vias, other silk and the board edge. Rerun it after moving parts. |
+| `dogbone_vias.py` | Moves every via that touches, or sits within 0.25 mm of, a pad of its own net off the pad, with a short F.Cu stub (no via-in-pad, so solder cannot wick down an open via). |
+| `stitch_islands.py` | Adds GND stitching vias until every piece of both GND pours is one connected network. |
 | `tidy_corners.py` | Chamfers every 90 deg track corner at 45 deg and lists acute ones. Run it after any rerouting, then DRC. |
 | `mgb.kicad_sch`, `mgb.net` | Schematic and netlist. Footprint `path`s in the board match the schematic symbol UUIDs. |
 | `mgb.kicad_pro` | Net classes and minimum design rules (below). |
@@ -22,7 +24,7 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 
 ## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
 
-KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 344 track segments, 41 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 375 track segments, 44 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
 
 1. Autorouted, in this order: finger-side nets (F.Cu only, bus mode), module-side A0-A15 and D0-D7, then CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD (B.Cu preferred), then power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals, then GND into the pours. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
 2. `prewire_address.py` replaced GB_A0-GB_A15 with a scripted bundle: concentric octagons around the screw post, the other lines stacked outside them at 0.42 mm pitch, 45 deg chamfers on every corner.
@@ -32,6 +34,7 @@ KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen,
 5b. Module-side address lines (A0-A15) redrawn by `prewire_address.py`: each inner-row line escapes through the gap on its left (A0 around the outside), so they come out in RN order with no crossings (the autorouter had needed two via hops); each jogs once at 45 deg and drops straight into its RN pad. A0 boxes in module pad 1 (GND), which gets a stub to its own GND via.
 6. `tidy_corners.py`: every remaining 90 deg corner chamfered (including /MIDI_IN_SINK under U3, which must pass under the optocoupler to cross /OPTO_A).
 7. Designators placed by `place_refs.py`. To fit C10's, the hold-up caps were spread: C11 moved up 1 mm and C2 down 1 mm (VBUS trunk redrawn); the three cap labels are 0.8 mm, above their caps; every other designator is 1.0 mm. DRC has no silkscreen warnings except J2's outline crossing the board edge (the jack overhangs on purpose).
+8. No via-in-pad: `dogbone_vias.py` moved 22 vias off their pads (dog-bones), and RN5 pins 5-7 and RN6 pin 8 were done by hand: +5V_CART's diagonal toward finger 1 now turns at y 113 and comes down x 127.0 to make room above RN5, /nCS and /nRD reach vias right of RN5, /nWR's via sits above pin 7. Moving vias fenced off pieces of the GND pours; `stitch_islands.py` added 3 GND stitching vias to rejoin them. Every same-net via is at least 0.25 mm from its pad.
 
 The bus pitch (0.42 mm address, 0.65 mm data) is below what the pour can fill, so each bus is a solid band and the pour lies in large areas either side of it instead of slivers between tracks.
 
