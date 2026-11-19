@@ -16,6 +16,7 @@ reconnects those nets around the lanes.
 Run with KiCad's Python (it needs pcbnew), then route those four nets and refill:
   /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
       prewire_data.py IN.kicad_pcb OUT.kicad_pcb
+With --edge-only it redraws just GB_D0-GB_D7 (nothing else is touched or needs rerouting) and refills.
 """
 import math
 import sys
@@ -31,7 +32,8 @@ INNER_DIAG_X = 159.62                             # inner-column lines turn diag
 PIN_X = {0: 161.225, 1: 161.875, 2: 162.525, 3: 163.175, 4: 163.825, 5: 164.475, 6: 165.125, 7: 166.425}
 A_PIN_Y, B_PIN_Y = 114.6375, 120.3625            # U2 A-side and B-side pad centres
 FINGER_X = {i: 158.25 + 1.5 * i for i in range(8)}
-FAN_START_Y = {-1: 121.6, +1: 122.3}              # where the innermost line of each side turns
+FAN_START_Y = {-1: 123.4, +1: 123.4}              # where the innermost line of each side turns (the lines
+                                                  # stay at pin pitch, then fan out just above the fingers)
 VCCA_STUB = ((165.775, A_PIN_Y), (165.775, 113.2))  # pad -> up the gap between the D6 and D7 lanes
 VCCB_VIA = ((165.775, B_PIN_Y), (165.775, 121.75))  # pad -> via, in the gap between the D6 and D7 fan
 VIA_D, VIA_DRILL = 0.6, 0.3
@@ -71,10 +73,10 @@ def edge_paths():
     return out
 
 
-def main(src, dst):
+def main(src, dst, edge_only=False):
     board = pcbnew.LoadBoard(src)
     nets = board.GetNetsByName()
-    routes = {f"/D{i}": module_path(i) for i in range(8)}
+    routes = {} if edge_only else {f"/D{i}": module_path(i) for i in range(8)}
     routes.update(edge_paths())
     routes = {n: chamfer(p) for n, p in routes.items()}
 
@@ -83,7 +85,7 @@ def main(src, dst):
         return CLEAR_BOX[0] <= x <= CLEAR_BOX[2] and CLEAR_BOX[1] <= y <= CLEAR_BOX[3]
 
     old = [t for t in board.GetTracks() if t.GetNetname() in routes or
-           (t.GetNetname() in CLEAR_NETS and inside(t.GetStart()) and inside(t.GetEnd()))]
+           (not edge_only and t.GetNetname() in CLEAR_NETS and inside(t.GetStart()) and inside(t.GetEnd()))]
     for t in old:
         board.Delete(t)
 
@@ -99,6 +101,11 @@ def main(src, dst):
     for name, pts in routes.items():
         for a, b in zip(pts, pts[1:]):
             track(a, b, name)
+    if edge_only:
+        print(f"removed {len(old)} old track(s); drew the edge-side lines GB_D0-GB_D7")
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+        board.Save(dst)
+        return
     track(*VCCA_STUB, "+3V3")
     pad, via_at = VCCB_VIA
     track(pad, via_at, "+5V_CART")
@@ -114,4 +121,4 @@ def main(src, dst):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], edge_only="--edge-only" in sys.argv[3:])

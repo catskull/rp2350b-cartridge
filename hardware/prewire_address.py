@@ -5,9 +5,9 @@ Also the four control lines from RN5 to fingers 2-5 (GB_CLK, GB_nWR, GB_nRD, GB_
 
 Fingers 13-20 (A7-A14) sit under or beside the shell screw post, so their lines must pass the post on
 either side, nested: A10/A11 innermost, A7/A14 outermost. They are drawn as concentric octagons around the
-post. The other lines run parallel to the outermost octagon at the same pitch: A0-A6 drop from their
-pads onto 45 deg diagonals stacked outside A7's, and A15 does the same outside A14's. Each line then runs
-straight down onto its finger. Every 90 deg corner is chamfered at 45 deg.
+post. A0-A6 drop from their pads onto 45 deg diagonals stacked outside A7's, converge into a vertical
+bundle centred over their fingers, and fan back out just above the fingers. A15 runs outside A14's
+octagon. Every 90 deg corner is chamfered at 45 deg.
 
 The pitch is 0.42 mm (0.2 mm tracks, 0.22 mm gaps), below what the GND pour can fill, so the bus is a
 solid band and the pour stays in large areas on either side instead of slivers between tracks.
@@ -82,7 +82,7 @@ def diag_path(px, py, fx, side, k):
 # RN5 (control lines, fingers 2-5): pad x -> finger x; the two left lines fan left, the two right ones right.
 RN5_PAD_Y = 121.5
 RN5 = {"/GB_CLK": (129.3, 128.25), "/GB_nWR": (130.1, 129.75), "/GB_nRD": (130.9, 131.25), "/GB_nCS": (131.7, 132.75)}
-RN5_FAN_Y = 122.3              # where the inner line of each pair turns (just below the 0.8 mm pads)
+RN5_FAN_Y = 125.3              # where the inner line of each pair turns (fans out just above the fingers)
 
 
 def rn5_paths():
@@ -116,14 +116,35 @@ def chamfer(pts):
     return clean
 
 
+# A0-A6 converge into a vertical bundle centred over their fingers (A3's lane is its finger), run down it,
+# then fan back out just above the fingers. FAN_Y is where the innermost line on each side turns.
+BUNDLE = range(7)
+LANE_X = {i: FINGER_X[3] + PITCH * (i - 3) for i in BUNDLE}
+FAN_Y = 123.6
+
+
+def bundle_path(i, k):
+    """Pad -> down onto the converging diagonal y + x = k -> its lane -> fan diagonal -> finger."""
+    px, lx, fx = PAD_X[i], LANE_X[i], FINGER_X[i]
+    pts = [(px, PAD_Y), (px, k - px), (lx, k - lx)]
+    if i != 3:
+        s = -1 if i < 3 else +1                    # fan side: left lines go down-left, right ones down-right
+        inner = 2 if i < 3 else 4
+        f = FAN_Y - s * LANE_X[inner] - abs(i - inner) * DIAG_STEP   # y - s*x = f, stacked outward
+        pts += [(lx, f + s * lx), (fx, f + s * fx)]
+        assert pts[2][1] < pts[3][1], (i, pts)     # the line reaches its lane before it fans out
+    return pts + [(fx, FINGER_END_Y)]
+
+
 def paths():
     p = {i: wrap_path(i) for i in WRAP}
-    # A6..A0 stack outside A7's upper-left diagonal (y + x = k), each one PITCH further out.
+    # A6..A0 converge on diagonals stacked outside A7's upper-left diagonal (y + x = k), each one PITCH
+    # further out, so the bundle's right edge clears the post wraps.
     k = octagon(-1, WRAP[7][1])["top"]
     k = k[1] + k[0]
     for i in range(6, -1, -1):
         k -= DIAG_STEP
-        p[i] = stacked_path(i, -1, k)
+        p[i] = bundle_path(i, k)
     # A15 stacks outside A14's upper-right diagonal (y - x = k).
     k = octagon(+1, WRAP[14][1])["top"]
     p[15] = stacked_path(15, +1, k[1] - k[0] - DIAG_STEP)
