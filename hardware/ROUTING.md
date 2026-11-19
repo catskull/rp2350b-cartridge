@@ -52,7 +52,7 @@ The bus pitch (0.42 mm address, 0.65 mm data) is below what the pour can fill, s
 
 ## Board
 
-- 2 layers (F.Cu, B.Cu), **0.8 mm thick** (DMG cart), ENIG or hard gold, 45° bevel on the finger edge. Board thickness is still to be confirmed against a real cart (SPEC HW-X1).
+- 2 layers (F.Cu, B.Cu), **0.8 mm thick** (DMG cart; decided 2026-11-19, see SPEC HW-X1), ENIG or hard gold, 45° bevel on the finger edge.
 - **The outline is inside footprints, not on the board.** The cart outline and screw-post hole are Edge.Cuts in J1 (`mgb:GB_Cart_DMG_32`), and the module's 15.48 mm square cutout is Edge.Cuts in U1. KiCad treats footprint Edge.Cuts as board edge, including in the Specctra export. If a tool doesn't, copy them to board-level Edge.Cuts.
 - On the KiCad page, the cart frame origin (centre of the finger row) is at (150, 130). Cart-frame x/y in `gen_pcb.py` map to page (150 + x, 130 + y).
 - Board 51.0 mm wide × 60.7 mm tall. The upper-right corner is notched for a shell rib. The shell's top is cut off by the user, so the top edge region is outside the shell.

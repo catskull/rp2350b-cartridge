@@ -20,7 +20,7 @@ from sexp import parse  # noqa: E402
 
 PROJECT = "mgb"
 OX, OY = 150.0, 130.0          # where the cart frame origin lands on the KiCad page
-BOARD_THICKNESS = 0.8          # retail DMG cart PCB (SPEC HW-X1, still to be confirmed)
+BOARD_THICKNESS = 0.8          # shell-fit DMG cart PCB (SPEC HW-X1)
 NS = uuid.UUID("0c7d1f5e-6a2b-4c55-9d1e-3f8a2b6c7d90")
 
 # ---- cart geometry used by the checker (cart frame, mm) ----
