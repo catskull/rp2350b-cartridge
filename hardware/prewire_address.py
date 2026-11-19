@@ -5,9 +5,9 @@ Also the four control lines from RN5 to fingers 2-5 (GB_CLK, GB_nWR, GB_nRD, GB_
 
 Fingers 13-20 (A7-A14) sit under or beside the shell screw post, so their lines must pass the post on
 either side, nested: A10/A11 innermost, A7/A14 outermost. They are drawn as concentric octagons around the
-post. A0-A6 drop from their pads onto 45 deg diagonals stacked outside A7's, converge into a vertical
-bundle centred over their fingers, and fan back out just above the fingers. A15 runs outside A14's
-octagon. Every 90 deg corner is chamfered at 45 deg.
+post. A0-A6 converge from RN1 and RN2 into a vertical bundle snug against A7's octagon, so the bundle and
+the wraps form one band, and fan back out just above the fingers. A15 runs outside A14's octagon. Every
+90 deg corner is chamfered at 45 deg.
 
 The pitch is 0.42 mm (0.2 mm tracks, 0.22 mm gaps), below what the GND pour can fill, so the bus is a
 solid band and the pour stays in large areas on either side instead of slivers between tracks.
@@ -116,13 +116,13 @@ def chamfer(pts):
     return clean
 
 
-# A0-A6 converge into a vertical bundle centred between RN1 and RN2, run down it, then fan back out just
-# above the fingers. RN1's lines converge down-right, RN2's down-left (stacked outside A7's octagon).
+# A0-A6 converge into a vertical bundle snug against the post wraps (A6 one PITCH outside A7's octagon side),
+# run down it, then fan back out just above the fingers. RN1's lines converge down-right, RN2's down-left
+# (stacked outside A7's upper-left diagonal), so the bundle and the wraps read as one band.
 BUNDLE = range(7)
-BUNDLE_X = 140.7               # bundle centre: about midway between the RN1 and RN2 pads
-LANE_X = {i: BUNDLE_X + PITCH * (i - 3) for i in BUNDLE}
+LANE_X = {i: CX - WRAP[7][1] - PITCH * (7 - i) for i in BUNDLE}
 CONVERGE_Y = 113.5             # where the innermost RN1 line (A3) turns toward the bundle
-FAN_Y = 122.1                  # where the innermost line of each fan turns toward its finger
+FAN_Y = 120.8                  # where the innermost line (A6) turns toward its finger, as A7 leaves the side
 
 
 def converge_k():
