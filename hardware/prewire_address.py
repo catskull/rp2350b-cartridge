@@ -116,35 +116,59 @@ def chamfer(pts):
     return clean
 
 
-# A0-A6 converge into a vertical bundle centred over their fingers (A3's lane is its finger), run down it,
-# then fan back out just above the fingers. FAN_Y is where the innermost line on each side turns.
+# A0-A6 converge into a vertical bundle centred between RN1 and RN2, run down it, then fan back out just
+# above the fingers. RN1's lines converge down-right, RN2's down-left (stacked outside A7's octagon).
 BUNDLE = range(7)
-LANE_X = {i: FINGER_X[3] + PITCH * (i - 3) for i in BUNDLE}
-FAN_Y = 123.6
+BUNDLE_X = 140.7               # bundle centre: about midway between the RN1 and RN2 pads
+LANE_X = {i: BUNDLE_X + PITCH * (i - 3) for i in BUNDLE}
+CONVERGE_Y = 113.5             # where the innermost RN1 line (A3) turns toward the bundle
+FAN_Y = 122.1                  # where the innermost line of each fan turns toward its finger
 
 
-def bundle_path(i, k):
-    """Pad -> down onto the converging diagonal y + x = k -> its lane -> fan diagonal -> finger."""
+def converge_k():
+    """Diagonal constant per line: y - x = k (down-right, lane right of the pad) or y + x = k (down-left)."""
+    right = [i for i in BUNDLE if LANE_X[i] > PAD_X[i]]
+    left = [i for i in BUNDLE if LANE_X[i] <= PAD_X[i]]
+    assert right == list(range(len(right))), right  # RN1 lines move right, RN2 lines left
+    k, out = None, {}
+    for i in reversed(right):                      # innermost (largest index) first, outer lines below it
+        k = CONVERGE_Y - PAD_X[i] if k is None else k + DIAG_STEP
+        out[i] = (+1, k)
+    k = octagon(-1, WRAP[7][1])["top"]             # left movers stack outside A7's upper-left diagonal
+    k = k[1] + k[0]
+    for i in reversed(left):
+        k -= DIAG_STEP
+        out[i] = (-1, k)
+    return out
+
+
+def fan_f():
+    """Fan diagonal per line (side, f): y - side*x = f, stacked outward from the innermost line."""
+    out = {}
+    for side in (-1, +1):
+        lines = [i for i in BUNDLE if (FINGER_X[i] - LANE_X[i]) * side > 0]
+        lines.sort(key=lambda i: abs(FINGER_X[i] - LANE_X[i]))
+        for n, i in enumerate(lines):
+            out[i] = (side, FAN_Y - side * LANE_X[lines[0]] - n * DIAG_STEP)
+    return out
+
+
+def bundle_path(i, conv, fan):
+    """Pad -> converging diagonal -> its lane -> fan diagonal -> finger."""
     px, lx, fx = PAD_X[i], LANE_X[i], FINGER_X[i]
-    pts = [(px, PAD_Y), (px, k - px), (lx, k - lx)]
-    if i != 3:
-        s = -1 if i < 3 else +1                    # fan side: left lines go down-left, right ones down-right
-        inner = 2 if i < 3 else 4
-        f = FAN_Y - s * LANE_X[inner] - abs(i - inner) * DIAG_STEP   # y - s*x = f, stacked outward
-        pts += [(lx, f + s * lx), (fx, f + s * fx)]
-        assert pts[2][1] < pts[3][1], (i, pts)     # the line reaches its lane before it fans out
+    s, k = conv
+    pts = [(px, PAD_Y), (px, k + s * px), (lx, k + s * lx)]
+    s, f = fan
+    pts += [(lx, f + s * lx), (fx, f + s * fx)]
+    assert pts[1][1] >= PAD_Y - 0.4 and pts[2][1] < pts[3][1] and pts[4][1] < FINGER_END_Y - 1, (i, pts)
     return pts + [(fx, FINGER_END_Y)]
 
 
 def paths():
     p = {i: wrap_path(i) for i in WRAP}
-    # A6..A0 converge on diagonals stacked outside A7's upper-left diagonal (y + x = k), each one PITCH
-    # further out, so the bundle's right edge clears the post wraps.
-    k = octagon(-1, WRAP[7][1])["top"]
-    k = k[1] + k[0]
-    for i in range(6, -1, -1):
-        k -= DIAG_STEP
-        p[i] = bundle_path(i, k)
+    conv, fan = converge_k(), fan_f()
+    for i in BUNDLE:
+        p[i] = bundle_path(i, conv[i], fan[i])
     # A15 stacks outside A14's upper-right diagonal (y - x = k).
     k = octagon(+1, WRAP[14][1])["top"]
     p[15] = stacked_path(15, +1, k[1] - k[0] - DIAG_STEP)
