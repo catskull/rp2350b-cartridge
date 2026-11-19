@@ -9,7 +9,7 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 |---|---|
 | `mgb.kicad_pcb` | **Routed** (see "Routing result" below). 36 footprints, GND pours filled on both layers, 2 keep-out rule areas. KiCad 10 format. |
 | `mgb.kicad_dru` | Custom DRC rule: allows a single thermal spoke on three hemmed-in GND pads (R6, C6, U1 pad 17). |
-| `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post, plus RN5's four control lines to fingers 2-5. Already applied to the board. |
+| `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post, plus RN5's four control lines to fingers 2-5, and the 16 module-side address lines (A0-A15) straight into the tops of RN1-RN4. Already applied to the board. |
 | `prewire_data.py` | Draws the data bus (D0-D7, GB_D0-GB_D7) as straight lanes through U2. Already applied to the board. |
 | `place_refs.py` | Places every reference designator clear of part bodies, pads, vias, other silk and the board edge. Rerun it after moving parts. |
 | `tidy_corners.py` | Chamfers every 90 deg track corner at 45 deg and lists acute ones. Run it after any rerouting, then DRC. |
@@ -22,13 +22,14 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 
 ## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
 
-KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 373 track segments, 44 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 350 track segments, 41 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
 
 1. Autorouted, in this order: finger-side nets (F.Cu only, bus mode), module-side A0-A15 and D0-D7, then CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD (B.Cu preferred), then power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals, then GND into the pours. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
 2. `prewire_address.py` replaced GB_A0-GB_A15 with a scripted bundle: concentric octagons around the screw post, the other lines stacked outside them at 0.42 mm pitch, 45 deg chamfers on every corner.
 3. `prewire_data.py` replaced D0-D7 and GB_D0-GB_D7 with straight lanes through U2 (no F.Cu under its body except TXS_OE clipping the corner by ~0.1 mm), and cleared +3V3, +5V_CART, TXS_OE and GND around U2; those four were then autorouted again and the pours refilled.
 4. Hand edits: /nWR runs beside /nCS and /nRD as one B.Cu bundle into RN5 (it used to swing wide and enclose an unfilled GND island); /CLK's shoulder run moved up to y 123.6; +5V_CART runs C1 to U2 on B.Cu at a full 0.5 mm at y 124.25; VBUS is a straight trunk through the hold-up caps C11/C10/C2 to D1 and the module; a staircase of ~50 tiny +3V3 segments beside the module is one straight run.
 5. Edge-side fan-outs: A0-A6 converge from RN1 and RN2 into a 0.42 mm bundle snug against the post wraps (one band of 11 lines around the post's left side) and fan out to their fingers in the last ~6 mm; GB_D0-GB_D7 (`prewire_data.py --edge-only`) and RN5's lines stay at pin pitch and fan out just above the fingers too.
+5b. Module-side address lines (A0-A15) redrawn by `prewire_address.py`: each inner-row line escapes through the gap on its left (A0 around the outside), so they come out in RN order with no crossings (the autorouter had needed two via hops); each jogs once at 45 deg and drops straight into its RN pad. A0 boxes in module pad 1 (GND), which gets a stub to its own GND via.
 6. `tidy_corners.py`: every remaining 90 deg corner chamfered (including /MIDI_IN_SINK under U3, which must pass under the optocoupler to cross /OPTO_A).
 7. Designators placed by `place_refs.py`. To fit C10's, the hold-up caps were spread: C11 moved up 1 mm and C2 down 1 mm (VBUS trunk redrawn); the three cap labels are 0.8 mm, above their caps; every other designator is 1.0 mm. DRC has no silkscreen warnings except J2's outline crossing the board edge (the jack overhangs on purpose).
 

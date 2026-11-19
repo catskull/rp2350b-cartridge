@@ -161,6 +161,54 @@ def bundle_path(i, conv, fan):
     return pts + [(fx, FINGER_END_Y)]
 
 
+# Module side (A0-A15, module -> RN1-RN4 top pads). The module's two bottom pad rows interleave the lines:
+# the outer row (y 105.93) holds A2, A4 ... A14 and A15; the inner row (y 103.39) holds A0, A1, A3 ... A13.
+# Each inner-row line escapes through the gap on the left of its pad (A0 around the outside of the module's
+# first column), so the lines come out in order A0..A15 with no crossings. Each runs straight down, jogs
+# once at 45 deg (stacked within its RN group), and drops straight into the top of its RN pad.
+MOD_COL0, MOD_PITCH = 136.37, 2.54
+MOD_INNER_Y, MOD_OUTER_Y = 103.39, 105.93
+RN_TOP_Y = 110.6               # RN1-RN4 module-side pad row
+JOG_END_Y = 109.6              # the line nearest its pad finishes its jog here (1 mm straight into the pad)
+RN_TOP_X = {i: PAD_X[i] for i in range(16)}   # module-side pad i sits above edge-side pad i
+# A0 wraps module pad 1 (GND), which leaves that pad in a pocket the pour cannot reach; it gets a stub
+# straight down to a GND via. A0's jog (y - x = A0_JOG_K) sits low enough to clear the via by 0.2 mm.
+PAD1_VIA = (MOD_COL0, 107.3)
+A0_JOG_K = -28.2
+MOD_PAD = {0: (MOD_COL0, MOD_INNER_Y), 15: (MOD_COL0 + 8 * MOD_PITCH, MOD_OUTER_Y)}
+for _m in range(1, 8):
+    MOD_PAD[2 * _m - 1] = (MOD_COL0 + _m * MOD_PITCH, MOD_INNER_Y)
+    MOD_PAD[2 * _m] = (MOD_COL0 + _m * MOD_PITCH, MOD_OUTER_Y)
+
+
+def module_paths():
+    lane = {}
+    for i, (x, y) in MOD_PAD.items():
+        lane[i] = x - MOD_PITCH / 2 if y == MOD_INNER_Y else x    # inner lines use the gap on their left
+    for i in (3, 7, 11):                                           # these gaps line up with their RN pad:
+        lane[i] = RN_TOP_X[i]                                      # go straight down, no jog
+    out = {}
+    for group in ((0, 1, 2), (4, 5, 6), (8, 9, 10), (12, 13, 14), (15,), (3,), (7,), (11,)):
+        k = None
+        for i in reversed(group):          # the line nearest its pad jogs lowest; ones further left stack above
+            dx = RN_TOP_X[i] - lane[i]
+            s = 1 if dx >= 0 else -1                               # jog direction going down
+            k = JOG_END_Y - s * RN_TOP_X[i] if k is None else k + DIAG_STEP
+            if i == 0:
+                k = max(k, A0_JOG_K)                               # clear module pad 1 and its GND via
+            x, y = MOD_PAD[i]
+            pts = [(x, y)]
+            if y == MOD_INNER_Y:                                   # 45 deg out between the outer-row pads
+                pts.append((lane[i], y + abs(x - lane[i])))
+            if abs(dx) > 1e-6:
+                pts += [(lane[i], k + s * lane[i]), (RN_TOP_X[i], k + s * RN_TOP_X[i])]
+            pts.append((RN_TOP_X[i], RN_TOP_Y))
+            assert all(b[1] >= a[1] - 1e-9 for a, b in zip(pts, pts[1:])), (i, pts)   # always heading down
+            assert pts[-2][1] <= JOG_END_Y + 1e-9, (i, pts)
+            out[f"/A{i}"] = pts
+    return out
+
+
 def paths():
     p = {i: wrap_path(i) for i in WRAP}
     conv, fan = converge_k(), fan_f()
@@ -173,6 +221,7 @@ def paths():
         assert pts[1][1] >= PAD_Y - 1e-9 and pts[-2][1] < FINGER_END_Y, (i, pts)
     out = {f"/GB_A{i}": chamfer(pts) for i, pts in p.items()}
     out.update({n: chamfer(pts) for n, pts in rn5_paths().items()})
+    out.update({n: chamfer(pts) for n, pts in module_paths().items()})
     return out
 
 
@@ -192,8 +241,27 @@ def main(src, dst):
             t.SetLayer(pcbnew.F_Cu)
             t.SetNet(nets[name])
             board.Add(t)
+    # module pad 1 (GND) -> its via, replacing any earlier copy
+    def at_via(p):
+        return abs(pcbnew.ToMM(p.x) - PAD1_VIA[0]) < 0.01 and abs(pcbnew.ToMM(p.y) - PAD1_VIA[1]) < 0.01
+
+    for t in [t for t in board.GetTracks() if t.GetNetname() == "GND" and (at_via(t.GetStart()) or at_via(t.GetEnd()))]:
+        board.Delete(t)
+    t = pcbnew.PCB_TRACK(board)
+    t.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(MOD_COL0), pcbnew.FromMM(MOD_OUTER_Y)))
+    t.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(PAD1_VIA[0]), pcbnew.FromMM(PAD1_VIA[1])))
+    t.SetWidth(pcbnew.FromMM(0.3))
+    t.SetLayer(pcbnew.F_Cu)
+    t.SetNet(nets["GND"])
+    board.Add(t)
+    v = pcbnew.PCB_VIA(board)
+    v.SetPosition(pcbnew.VECTOR2I(pcbnew.FromMM(PAD1_VIA[0]), pcbnew.FromMM(PAD1_VIA[1])))
+    v.SetWidth(pcbnew.FromMM(0.6))
+    v.SetDrill(pcbnew.FromMM(0.3))
+    v.SetNet(nets["GND"])
+    board.Add(v)
     print(f"removed {len(old)} old track(s)/via(s); drew {sum(len(p) - 1 for p in routes.values())} "
-          f"segments on {len(routes)} nets")
+          f"segments on {len(routes)} nets, plus module pad 1's GND via")
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.Save(dst)
 
