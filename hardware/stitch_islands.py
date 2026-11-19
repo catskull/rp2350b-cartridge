@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Join every piece of the GND pours into one network with stitching vias.
 
-After a fill, each GND pour can break into pieces ("islands") where tracks fence an area off. The pieces on
+After a fill, each GND pour can break into pieces ("islands") where tracks fence an area off. KiCad deletes
+a piece that touches no GND copper, so the first fill here keeps every piece (island removal off), and the
+pours' own setting is restored for the final fill: a fenced-off pocket that gets a via keeps its copper,
+and slivers too small for one are removed as before. The pieces on
 both layers are linked through the existing GND vias into groups; while there is more than one group, a
 GND via is added where a piece of one group overlaps a piece of another group on the other layer, at a spot
 where both pours have room for it (so the via lands in GND copper on both sides and clears everything
@@ -35,6 +38,10 @@ def V(x, y):
 def main(src, dst, pitch=None):
     board = pcbnew.LoadBoard(src)
     filler = pcbnew.ZONE_FILLER(board)
+    pours = [z for z in board.Zones() if not z.GetIsRuleArea() and z.GetNetname() == "GND"]
+    modes = [z.GetIslandRemovalMode() for z in pours]
+    for z in pours:                              # see every piece, including ones with no GND copper yet
+        z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_NEVER)
     filler.Fill(board.Zones())
     gnd = board.GetNetsByName()["GND"]
     fills = {z.GetLayer(): z.GetFilledPolysList(z.GetLayer())
@@ -108,9 +115,9 @@ def main(src, dst, pitch=None):
             groups = {}
             for k in islands:
                 groups.setdefault(find(k), []).append(k)
-            for g in groups.values():
-                if len(groups) > 1:
-                    print("cannot join:", [(board.GetLayerName(L), i) for L, i in g])
+            main_group = find(max(islands, key=area))
+            small = [g for r, g in groups.items() if r != main_group]
+            print(f"{len(small)} piece group(s) have no room for a via; their copper is removed on the final fill")
             break
         _, x, y, hit = best
         v = pcbnew.PCB_VIA(board)
@@ -171,6 +178,8 @@ def main(src, dst, pitch=None):
                 lx += pitch
             ly += pitch
         print(f"{lattice} lattice stitching via(s) at {pitch} mm pitch")
+    for z, m in zip(pours, modes):
+        z.SetIslandRemovalMode(m)
     filler.Fill(board.Zones())
     board.Save(dst)
 
