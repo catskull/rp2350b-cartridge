@@ -104,6 +104,7 @@ def main(src, dst):
         out.sort(key=lambda c: c[0])
         return out
 
+    fps = [fp for fp in fps if fp.Reference().IsVisible()]   # hidden designators (J1) stay hidden
     options = {fp.GetReference(): candidates(fp) for fp in fps}
     placed = []
     failed = []
@@ -118,7 +119,6 @@ def main(src, dst):
             ref.SetTextThickness(pcbnew.FromMM(th))
             ref.SetTextAngleDegrees(ang)
             ref.SetPosition(pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y)))
-            ref.SetVisible(True)
             placed.append(r)
             print(f"{refname:5s} {h:.1f} mm {ang:3d} deg at ({x:.2f}, {y:.2f})  options {len(options[refname])}")
             break
