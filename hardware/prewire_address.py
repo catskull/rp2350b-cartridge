@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Route the edge-side address lines (GB_A0..GB_A15, RN1-RN4 -> fingers 6-21) as one tight bundle.
+
+Fingers 13-20 (A7-A14) sit under or beside the shell screw post, so their lines must pass the post on
+either side, nested: A10/A11 innermost, A7/A14 outermost. They are drawn as concentric octagons around the
+post. The other lines run parallel to the outermost octagon at the same pitch: A0-A6 drop from their
+pads onto 45 deg diagonals stacked outside A7's, and A15 does the same outside A14's. Each line then runs
+straight down onto its finger. Every 90 deg corner is chamfered at 45 deg.
+
+The pitch is 0.42 mm (0.2 mm tracks, 0.22 mm gaps), below what the GND pour can fill, so the bus is a
+solid band and the pour stays in large areas on either side instead of slivers between tracks.
+
+Existing copper on these nets is removed first, so the script can be rerun on the routed board.
+Run with KiCad's Python (it needs pcbnew); it refills the zones before saving:
+  /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
+      prewire_address.py IN.kicad_pcb OUT.kicad_pcb
+"""
+import math
+import sys
+
+import pcbnew
+
+CX, CY = 150.0, 118.3          # screw post centre (page mm); keep-out radius 4.65
+T = math.tan(math.radians(22.5))
+WIDTH = 0.2
+PITCH = 0.42                   # centre-to-centre between neighbouring lines (0.22 mm gap)
+DIAG_STEP = PITCH * math.sqrt(2)   # the same pitch, measured along x for 45 deg lines
+CHAMFER = 0.5                  # 45 deg chamfer leg on 90 deg corners
+PAD_Y = 112.4                  # RN1-RN4 edge-side pad row
+FINGER_END_Y = 128.0           # inside the finger pads (they span y 127.0-132.5)
+
+PAD_X = {0: 137.7, 1: 138.5, 2: 139.3, 3: 140.1, 4: 142.8, 5: 143.6, 6: 144.4, 7: 145.2,
+         8: 147.9, 9: 148.7, 10: 149.5, 11: 150.3, 12: 152.9, 13: 153.7, 14: 154.5, 15: 155.3}
+FINGER_X = {i: 134.25 + 1.5 * i for i in range(16)}
+
+# Post wraps: line -> (side, octagon inscribed radius). Radii step by PITCH from 4.76, whose inner edge
+# (4.66) clears the keep-out polygon (edges 4.628 from the centre). A9/A12 at 5.18 clear RN3 pin 1's pad
+# (bottom y 112.8) by 0.22 mm where A9 passes under it.
+WRAP = {10: (-1, 4.76), 9: (-1, 5.18), 8: (-1, 5.60), 7: (-1, 6.02),
+        11: (+1, 4.76), 12: (+1, 5.18), 13: (+1, 5.60), 14: (+1, 6.02)}
+
+
+def octagon(side, r):
+    s = side
+    return dict(top=(CX + s * T * r, CY - r),      # end of the top edge on this side
+                upper=(CX + s * r, CY - T * r),    # top of the side edge
+                lower=(CX + s * r, CY + T * r),    # bottom of the side edge
+                bottom=(CX + s * T * r, CY + r))   # end of the bottom edge on this side
+
+
+def wrap_path(i):
+    """Pad -> around the post -> finger."""
+    s, r = WRAP[i]
+    o = octagon(s, r)
+    px, fx = PAD_X[i], FINGER_X[i]
+    pts = [(px, PAD_Y)]
+    k = o["top"][1] - s * o["top"][0]              # upper diagonal: y - s*x = k
+    if s * (px - o["top"][0]) <= 0:                # pad above the top edge: drop onto it
+        pts += [(px, o["top"][1]), o["top"]]
+    else:                                          # pad above the upper diagonal: drop onto that
+        pts.append((px, k + s * px))               # (a few um below the pad centre for A8)
+    pts += [o["upper"], o["lower"]]
+    k = o["lower"][1] + s * o["lower"][0]          # lower diagonal: y + s*x = k
+    if s * (fx - o["bottom"][0]) <= 0:             # finger under the bottom edge
+        pts += [o["bottom"], (fx, o["bottom"][1])]
+    else:                                          # finger under the lower diagonal
+        pts.append((fx, k - s * fx))
+    return pts + [(fx, FINGER_END_Y)]
+
+
+def stacked_path(i, side, k):
+    """Pad -> down onto the 45 deg diagonal y - side*x = k -> along it to the finger's x -> down."""
+    px, fx = PAD_X[i], FINGER_X[i]
+    return [(px, PAD_Y), (px, k + side * px), (fx, k + side * fx), (fx, FINGER_END_Y)]
+
+
+def chamfer(pts):
+    """Replace each 90 deg corner with a 45 deg chamfer (legs CHAMFER, or less on short segments)."""
+    out = [pts[0]]
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        u = (b[0] - a[0], b[1] - a[1])
+        v = (c[0] - b[0], c[1] - b[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu > 1e-9 and lv > 1e-9 and abs(u[0] * v[0] + u[1] * v[1]) < 1e-6 * lu * lv:
+            d = min(CHAMFER, lu / 2, lv / 2)
+            out += [(b[0] - u[0] / lu * d, b[1] - u[1] / lu * d), (b[0] + v[0] / lv * d, b[1] + v[1] / lv * d)]
+        else:
+            out.append(b)
+    out.append(pts[-1])
+    clean = []
+    for p in out:                                  # drop zero-length steps
+        p = (round(p[0], 4), round(p[1], 4))
+        if not clean or math.dist(clean[-1], p) > 1e-6:
+            clean.append(p)
+    return clean
+
+
+def paths():
+    p = {i: wrap_path(i) for i in WRAP}
+    # A6..A0 stack outside A7's upper-left diagonal (y + x = k), each one PITCH further out.
+    k = octagon(-1, WRAP[7][1])["top"]
+    k = k[1] + k[0]
+    for i in range(6, -1, -1):
+        k -= DIAG_STEP
+        p[i] = stacked_path(i, -1, k)
+    # A15 stacks outside A14's upper-right diagonal (y - x = k).
+    k = octagon(+1, WRAP[14][1])["top"]
+    p[15] = stacked_path(15, +1, k[1] - k[0] - DIAG_STEP)
+    for i, pts in p.items():
+        assert pts[1][1] >= PAD_Y - 1e-9 and pts[-2][1] < FINGER_END_Y, (i, pts)
+    return {f"/GB_A{i}": chamfer(pts) for i, pts in p.items()}
+
+
+def main(src, dst):
+    board = pcbnew.LoadBoard(src)
+    nets = board.GetNetsByName()
+    routes = paths()
+    old = [t for t in board.GetTracks() if t.GetNetname() in routes]
+    for t in old:
+        board.Delete(t)
+    for name, pts in routes.items():
+        for a, b in zip(pts, pts[1:]):
+            t = pcbnew.PCB_TRACK(board)
+            t.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(a[0]), pcbnew.FromMM(a[1])))
+            t.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(b[0]), pcbnew.FromMM(b[1])))
+            t.SetWidth(pcbnew.FromMM(WIDTH))
+            t.SetLayer(pcbnew.F_Cu)
+            t.SetNet(nets[name])
+            board.Add(t)
+    print(f"removed {len(old)} old track(s)/via(s); drew {sum(len(p) - 1 for p in routes.values())} "
+          f"segments on {len(routes)} nets")
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    board.Save(dst)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])
