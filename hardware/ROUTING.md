@@ -22,7 +22,7 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 
 ## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
 
-KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 350 track segments, 41 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 346 track segments, 41 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
 
 1. Autorouted, in this order: finger-side nets (F.Cu only, bus mode), module-side A0-A15 and D0-D7, then CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD (B.Cu preferred), then power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals, then GND into the pours. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
 2. `prewire_address.py` replaced GB_A0-GB_A15 with a scripted bundle: concentric octagons around the screw post, the other lines stacked outside them at 0.42 mm pitch, 45 deg chamfers on every corner.
