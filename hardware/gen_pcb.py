@@ -290,19 +290,21 @@ def zones():
                    f'(filled_areas_thickness no) (fill (thermal_gap 0.4) (thermal_bridge_width 0.4)) '
                    f'(polygon (pts {pts(pour)})))')
 
-    def keepout(name, poly, tracks, vias, pour_ok=False):
+    def keepout(name, poly, tracks, vias, pour_ok=False, parts_ok=False):
+        parts = "allowed" if parts_ok else "not_allowed"
         return (f'  (zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (uuid {q(uid("ko-" + name))}) '
                 f'(name {q(name)}) (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) '
-                f'(filled_areas_thickness no) (keepout (tracks {tracks}) (vias {vias}) (pads not_allowed) '
-                f'(copperpour {"allowed" if pour_ok else "not_allowed"}) (footprints not_allowed)) '
+                f'(filled_areas_thickness no) (keepout (tracks {tracks}) (vias {vias}) (pads {parts}) '
+                f'(copperpour {"allowed" if pour_ok else "not_allowed"}) (footprints {parts})) '
                 f'(fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts {pts(poly)})))')
     sx, sy, sr = SCREW
     r = sr + SCREW_KEEPOUT
     circ = [(sx + r * math.cos(2 * math.pi * k / 32), sy + r * math.sin(2 * math.pi * k / 32)) for k in range(32)]
     out.append(keepout("Screw post keep-out", circ, "not_allowed", "not_allowed"))
-    # edge fingers / insertion area: tracks may reach the fingers, but no vias, parts or pour
+    # edge fingers / insertion area: tracks may reach the fingers, but no vias or pour. Pads and footprints
+    # must be allowed or KiCad flags J1's own fingers; the placement check keeps other parts above LIP_Y.
     fingers = [(-BOARD_X, SHOULDER_Y), (BOARD_X, SHOULDER_Y), (BOARD_X, 4.0), (-BOARD_X, 4.0)]
-    out.append(keepout("Edge fingers: no vias or parts", fingers, "allowed", "not_allowed"))
+    out.append(keepout("Edge fingers: no vias or parts", fingers, "allowed", "not_allowed", parts_ok=True))
     return out
 
 

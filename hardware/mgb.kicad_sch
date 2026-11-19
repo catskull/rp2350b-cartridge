@@ -401,33 +401,17 @@
 (label "VIN_SER" (at 391.16 212.09 270) (fields_autoplaced yes) (effects (font (size 1.27 1.27)) (justify right bottom)) (uuid "62abb902-48e6-534a-b673-aaf3db3a1db0"))
 (label "VIN_SER" (at 403.86 199.39 90) (fields_autoplaced yes) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "0fc5d65b-845e-5c4f-a5a7-28a2c06a9e3f"))
 (label "GB_VIN" (at 403.86 212.09 270) (fields_autoplaced yes) (effects (font (size 1.27 1.27)) (justify right bottom)) (uuid "21e78f2e-63e5-53b8-87b8-5a49d27c54ef"))
-(text "CART EDGE (HW-X1)
-⚠ Verify pinout and PCB thickness vs Pan Docs before layout
-Footprint mgb:GB_Cart_DMG_32: fingers + closed DMG cart outline + screw-post hole." (exclude_from_sim no) (at 20.32 33.02 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "5dcb52b9-7b7e-5092-bfa4-2ec856436713"))
-(text "BUS SERIES RESISTORS 330R (HW-B1)
-Direct to 5V-tolerant GPIOs. Place close to the edge connector" (exclude_from_sim no) (at 67.31 33.02 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "661e456f-eb03-5d50-9adb-9e12fff09808"))
-(text "DATA BUS LEVEL SHIFTER (HW-B2, HW-B3, HW-B7, HW-B8)
-No pull-ups/downs on D lines. Keep edge-TXS-module traces < 30 mm" (exclude_from_sim no) (at 142.24 35.56 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "9ce6ce36-db00-522e-873f-4ab7b4626fea"))
-(text "BYPASS (HW-B4): U2 footprint mgb:TSSOP-20_TXS0108E_Bypass has a solder-bridge pad pair per channel
-under the body (An to Bn). To test a direct data bus: remove U2, then bridge all 8 pairs." (exclude_from_sim no) (at 142.24 111.76 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "57fbb1ac-81b9-54c4-9ff7-7befa0c999b8"))
-(text "GAME BOY RESET HOLD (HW-B10)
-Q1 holds edge pin 30 (/RST) low until firmware drives GPIO30 low.
-Open-drain only: never drive /RST high. GPIO28 still senses /RST via R5." (exclude_from_sim no) (at 238.76 121.92 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "8590a033-d5af-591f-8792-279c97d6e60c"))
-(text "WAVESHARE CORE2350B2 (C-1). Pin map from the Waveshare schematic, confirmed by the module silkscreen.
-Surface mounted: footprint mgb:Waveshare_Core2350B2 (SMD pads, 16 mm board cutout for underside parts).
-Symbol pin n: header P1 = 1-16, P2 = 17-32, P3 = 33-48, P4 = 49-64 (pin = 16*hdr + header pin).
-GPIO39 = on-module LED, GPIO47 = PSRAM CS: leave unconnected. USB via FPC adapter (C-3)." (exclude_from_sim no) (at 229.87 27.94 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "ec22c784-4c12-5ee5-8fc2-b0e8ef07cb0c"))
-(text "POWER (HW-P1..P6)
-D1 blocks USB 5 V back-feeding the Game Boy. U2 VCCB from cart VCC before D1.
-VCC sense: 5.1k/5.1k (divide by 2) -> GPIO44 (ADC4, 3.3 V only) = 2.5 V at 5 V. C2/C10/C11 VBUS hold-up, DNP (HW-P4, FW-S3)." (exclude_from_sim no) (at 22.86 175.26 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "fa72b0d4-a3c4-51a6-8ff4-34813b6b37f7"))
-(text "MIDI IN (HW-M1): TRS Type A, TLP2361 at 3.3 V (totem-pole, no pull-up), out -> GPIO33 (UART0 RX)
-Tip = DIN pin 5, Ring = DIN pin 4, Sleeve = shield (not connected on MIDI IN)" (exclude_from_sim no) (at 152.4 175.26 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "652f1867-944c-5be0-89de-3cee96d88e1a"))
+(text "CART EDGE (HW-X1)\n⚠ Verify pinout and PCB thickness vs Pan Docs before layout\nFootprint mgb:GB_Cart_DMG_32: fingers + closed DMG cart outline + screw-post hole." (exclude_from_sim no) (at 20.32 33.02 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "5dcb52b9-7b7e-5092-bfa4-2ec856436713"))
+(text "BUS SERIES RESISTORS 330R (HW-B1)\nDirect to 5V-tolerant GPIOs. Place close to the edge connector" (exclude_from_sim no) (at 67.31 33.02 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "661e456f-eb03-5d50-9adb-9e12fff09808"))
+(text "DATA BUS LEVEL SHIFTER (HW-B2, HW-B3, HW-B7, HW-B8)\nNo pull-ups/downs on D lines. Keep edge-TXS-module traces < 30 mm" (exclude_from_sim no) (at 142.24 35.56 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "9ce6ce36-db00-522e-873f-4ab7b4626fea"))
+(text "BYPASS (HW-B4): U2 footprint mgb:TSSOP-20_TXS0108E_Bypass has a solder-bridge pad pair per channel\nunder the body (An to Bn). To test a direct data bus: remove U2, then bridge all 8 pairs." (exclude_from_sim no) (at 142.24 111.76 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "57fbb1ac-81b9-54c4-9ff7-7befa0c999b8"))
+(text "GAME BOY RESET HOLD (HW-B10)\nQ1 holds edge pin 30 (/RST) low until firmware drives GPIO30 low.\nOpen-drain only: never drive /RST high. GPIO28 still senses /RST via R5." (exclude_from_sim no) (at 238.76 121.92 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "8590a033-d5af-591f-8792-279c97d6e60c"))
+(text "WAVESHARE CORE2350B2 (C-1). Pin map from the Waveshare schematic, confirmed by the module silkscreen.\nSurface mounted: footprint mgb:Waveshare_Core2350B2 (SMD pads, 16 mm board cutout for underside parts).\nSymbol pin n: header P1 = 1-16, P2 = 17-32, P3 = 33-48, P4 = 49-64 (pin = 16*hdr + header pin).\nGPIO39 = on-module LED, GPIO47 = PSRAM CS: leave unconnected. USB via FPC adapter (C-3)." (exclude_from_sim no) (at 229.87 27.94 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "ec22c784-4c12-5ee5-8fc2-b0e8ef07cb0c"))
+(text "POWER (HW-P1..P6)\nD1 blocks USB 5 V back-feeding the Game Boy. U2 VCCB from cart VCC before D1.\nVCC sense: 5.1k/5.1k (divide by 2) -> GPIO44 (ADC4, 3.3 V only) = 2.5 V at 5 V. C2/C10/C11 VBUS hold-up, DNP (HW-P4, FW-S3)." (exclude_from_sim no) (at 22.86 175.26 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "fa72b0d4-a3c4-51a6-8ff4-34813b6b37f7"))
+(text "MIDI IN (HW-M1): TRS Type A, TLP2361 at 3.3 V (totem-pole, no pull-up), out -> GPIO33 (UART0 RX)\nTip = DIN pin 5, Ring = DIN pin 4, Sleeve = shield (not connected on MIDI IN)" (exclude_from_sim no) (at 152.4 175.26 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "652f1867-944c-5be0-89de-3cee96d88e1a"))
 (text "MIDI OUT (HW-M2): not on the cart. Wire to GPIO32 (UART0 TX) on the module if needed." (exclude_from_sim no) (at 152.4 246.38 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "242dc60d-bc71-5529-b726-7ce0aef7681e"))
-(text "VIN AUDIO INJECTION (HW-A1..A4, experimental)
-GPIO34 PWM -> 2x RC LPF (~16 kHz) -> 1uF -> 100k bleed -> 10k trim -> 1k -> JP1 (default OPEN) -> edge pin 31
-Return audio ground directly to edge pin 32. Leave JP1 open on AGB." (exclude_from_sim no) (at 304.8 172.72 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "59a02596-cf5a-5213-8adc-3c43e5c70a67"))
-(text "NOT ON THE CART: button, status LED, SWD header, test points, RUN/BOOTSEL and I2S (GPIO35-38) pads.
-Wire to the module directly if needed." (exclude_from_sim no) (at 452.12 27.94 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "7b7c46ef-c0b4-5333-b8c4-040a3b13edd3"))
+(text "VIN AUDIO INJECTION (HW-A1..A4, experimental)\nGPIO34 PWM -> 2x RC LPF (~16 kHz) -> 1uF -> 100k bleed -> 10k trim -> 1k -> JP1 (default OPEN) -> edge pin 31\nReturn audio ground directly to edge pin 32. Leave JP1 open on AGB." (exclude_from_sim no) (at 304.8 172.72 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "59a02596-cf5a-5213-8adc-3c43e5c70a67"))
+(text "NOT ON THE CART: button, status LED, SWD header, test points, RUN/BOOTSEL and I2S (GPIO35-38) pads.\nWire to the module directly if needed." (exclude_from_sim no) (at 452.12 27.94 0) (effects (font (size 1.27 1.27) (thickness 0.254) bold) (justify left top)) (uuid "7b7c46ef-c0b4-5333-b8c4-040a3b13edd3"))
 (symbol (lib_id "mgb:GB_Cart_Edge") (at 30.48 50.8 0) (unit 1)
   (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
   (uuid "f6d66916-2690-5312-b890-301709d02e1d")
