@@ -62,11 +62,8 @@ def wrap_path(i):
     else:                                          # pad above the upper diagonal: drop onto that
         pts.append((px, k + s * px))               # (a few um below the pad centre for A8)
     pts += [o["upper"], o["lower"]]
-    k = o["lower"][1] + s * o["lower"][0]          # lower diagonal: y + s*x = k
-    if s * (fx - o["bottom"][0]) <= 0:             # finger under the bottom edge
-        pts += [o["bottom"], (fx, o["bottom"][1])]
-    else:                                          # finger under the lower diagonal
-        pts.append((fx, k - s * fx))
+    k = o["lower"][1] + s * o["lower"][0]          # lower diagonal: y + s*x = k, followed (past the bottom
+    pts.append((fx, k - s * fx))                   # vertex for A10/A11) to the finger's x: one 45 deg bend
     return pts + [(fx, FINGER_END_Y)]
 
 
