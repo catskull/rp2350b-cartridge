@@ -9,8 +9,9 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 |---|---|
 | `mgb.kicad_pcb` | **Routed** (see "Routing result" below). 36 footprints, GND pours filled on both layers, 2 keep-out rule areas. KiCad 10 format. |
 | `mgb.kicad_dru` | Custom DRC rule: allows a single thermal spoke on three hemmed-in GND pads (R6, C6, U1 pad 17). |
-| `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post. Already applied to the board. |
+| `prewire_address.py` | Draws the 16 edge-side address lines (GB_A0-GB_A15) as one tight bundle, wrapping the screw post, plus RN5's four control lines to fingers 2-5. Already applied to the board. |
 | `prewire_data.py` | Draws the data bus (D0-D7, GB_D0-GB_D7) as straight lanes through U2. Already applied to the board. |
+| `tidy_corners.py` | Chamfers every 90 deg track corner at 45 deg and lists acute ones. Run it after any rerouting, then DRC. |
 | `mgb.kicad_sch`, `mgb.net` | Schematic and netlist. Footprint `path`s in the board match the schematic symbol UUIDs. |
 | `mgb.kicad_pro` | Net classes and minimum design rules (below). |
 | `mgb.pretty/` | Project footprints: module, edge connector + cart outline, MIDI jack, TLP2361, TXS0108E with bypass pads. |
@@ -20,17 +21,19 @@ The board is placed and routed (see "Routing result"). Placement is final unless
 
 ## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
 
-KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 434 track segments, 45 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 367 track segments, 45 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
 
 1. Autorouted, in this order: finger-side nets (F.Cu only, bus mode), module-side A0-A15 and D0-D7, then CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD (B.Cu preferred), then power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals, then GND into the pours. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
 2. `prewire_address.py` replaced GB_A0-GB_A15 with a scripted bundle: concentric octagons around the screw post, the other lines stacked outside them at 0.42 mm pitch, 45 deg chamfers on every corner.
 3. `prewire_data.py` replaced D0-D7 and GB_D0-GB_D7 with straight lanes through U2 (no F.Cu under its body except TXS_OE clipping the corner by ~0.1 mm), and cleared +3V3, +5V_CART, TXS_OE and GND around U2; those four were then autorouted again and the pours refilled.
+4. Hand edits: /nWR runs beside /nCS and /nRD as one B.Cu bundle into RN5 (it used to swing wide and enclose an unfilled GND island); /CLK's shoulder run moved up to y 123.6; +5V_CART runs C1 to U2 on B.Cu at a full 0.5 mm at y 124.25; VBUS is a straight trunk through the hold-up caps C11/C10/C2 to D1 and the module; a staircase of ~50 tiny +3V3 segments beside the module is one straight run.
+5. `tidy_corners.py`: every remaining 90 deg corner chamfered (including /MIDI_IN_SINK under U3, which must pass under the optocoupler to cross /OPTO_A).
 
 The bus pitch (0.42 mm address, 0.65 mm data) is below what the pour can fill, so each bus is a solid band and the pour lies in large areas either side of it instead of slivers between tracks.
 
 **HW-B7 is not met for D6 and D7** (edge → U2 → module: 31.9 and 30.4 mm; D0-D5 are 20.9-28.1 mm). This is set by placement, not routing: D6 and D7 leave the module at y 95.77 and their fingers start at y 127.0, so even a straight vertical path is 31.2 mm. The module-side routes are within about 1.5 mm of the shortest octilinear path. Meeting < 30 mm needs the module moved toward the fingers or the data GPIOs moved to lower pads.
 
-/CLK and +5V_CART run on B.Cu along the shoulder (y ≈ 124.7-125.1), just inside the finger rule area. The fingers are top-side only, and no vias are there.
+/CLK (y 123.6) and +5V_CART (y 124.25, 0.5 mm) run as a pair on B.Cu along the shoulder, both above the finger rule area. Below the shoulder there is only F.Cu copper running into its own finger.
 
 **History:** these files were first opened in KiCad (10.0.8) on 2026-11-18. Two generator bugs were fixed before routing: unescaped newlines in schematic strings, and a finger rule area that forbade J1's own pads.
 

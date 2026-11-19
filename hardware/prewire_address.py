@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Route the edge-side address lines (GB_A0..GB_A15, RN1-RN4 -> fingers 6-21) as one tight bundle.
 
+Also the four control lines from RN5 to fingers 2-5 (GB_CLK, GB_nWR, GB_nRD, GB_nCS), the same way.
+
 Fingers 13-20 (A7-A14) sit under or beside the shell screw post, so their lines must pass the post on
 either side, nested: A10/A11 innermost, A7/A14 outermost. They are drawn as concentric octagons around the
 post. The other lines run parallel to the outermost octagon at the same pitch: A0-A6 drop from their
@@ -70,8 +72,27 @@ def wrap_path(i):
 
 def stacked_path(i, side, k):
     """Pad -> down onto the 45 deg diagonal y - side*x = k -> along it to the finger's x -> down."""
-    px, fx = PAD_X[i], FINGER_X[i]
-    return [(px, PAD_Y), (px, k + side * px), (fx, k + side * fx), (fx, FINGER_END_Y)]
+    return diag_path(PAD_X[i], PAD_Y, FINGER_X[i], side, k)
+
+
+def diag_path(px, py, fx, side, k):
+    return [(px, py), (px, k + side * px), (fx, k + side * fx), (fx, FINGER_END_Y)]
+
+
+# RN5 (control lines, fingers 2-5): pad x -> finger x; the two left lines fan left, the two right ones right.
+RN5_PAD_Y = 121.5
+RN5 = {"/GB_CLK": (129.3, 128.25), "/GB_nWR": (130.1, 129.75), "/GB_nRD": (130.9, 131.25), "/GB_nCS": (131.7, 132.75)}
+RN5_FAN_Y = 122.3              # where the inner line of each pair turns (just below the 0.8 mm pads)
+
+
+def rn5_paths():
+    out = {}
+    for side, (inner, outer) in ((-1, ("/GB_nWR", "/GB_CLK")), (+1, ("/GB_nRD", "/GB_nCS"))):
+        k = RN5_FAN_Y - side * RN5[inner][0]
+        for net, kk in ((inner, k), (outer, k - DIAG_STEP)):
+            px, fx = RN5[net]
+            out[net] = diag_path(px, RN5_PAD_Y, fx, side, kk)
+    return out
 
 
 def chamfer(pts):
@@ -108,7 +129,9 @@ def paths():
     p[15] = stacked_path(15, +1, k[1] - k[0] - DIAG_STEP)
     for i, pts in p.items():
         assert pts[1][1] >= PAD_Y - 1e-9 and pts[-2][1] < FINGER_END_Y, (i, pts)
-    return {f"/GB_A{i}": chamfer(pts) for i, pts in p.items()}
+    out = {f"/GB_A{i}": chamfer(pts) for i, pts in p.items()}
+    out.update({n: chamfer(pts) for n, pts in rn5_paths().items()})
+    return out
 
 
 def main(src, dst):
