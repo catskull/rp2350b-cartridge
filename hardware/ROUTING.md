@@ -1,13 +1,15 @@
 # Routing handoff: mGB RP2350 cart
 
-The board is placed and ready to route. Placement is final unless a routing problem forces a change (see "What you may change").
+The board is placed and routed (see "Routing result"). Placement is final unless a routing problem forces a change (see "What you may change").
 `../SPEC.md` is the design spec. The HW-* requirement IDs below refer to it.
 
 ## State
 
 | File | What it is |
 |---|---|
-| `mgb.kicad_pcb` | Placed board, **not routed**. 36 footprints, nets assigned, GND pours (unfilled) on both layers, 2 keep-out rule areas. KiCad 8 format (version 20240108). |
+| `mgb.kicad_pcb` | **Routed** (see "Routing result" below). 36 footprints, GND pours filled on both layers, 2 keep-out rule areas. KiCad 10 format. |
+| `mgb.kicad_dru` | Custom DRC rule: allows a single thermal spoke on three hemmed-in GND pads (R6, C6, U1 pad 17). |
+| `prewire_post.py` | Draws the eight address lines that wrap the screw post (GB_A7-GB_A14). Already applied to the board. |
 | `mgb.kicad_sch`, `mgb.net` | Schematic and netlist. Footprint `path`s in the board match the schematic symbol UUIDs. |
 | `mgb.kicad_pro` | Net classes and minimum design rules (below). |
 | `mgb.pretty/` | Project footprints: module, edge connector + cart outline, MIDI jack, TLP2361, TXS0108E with bypass pads. |
@@ -15,7 +17,22 @@ The board is placed and ready to route. Placement is final unless a routing prob
 | `mgb_placement.svg` | Placement preview with ratsnest. |
 | `gen_kicad.py`, `gen_pcb.py` | Generators for schematic/netlist/footprints and for placement. |
 
-**Nobody has opened these files in KiCad yet.** They were written by script and syntax-checked, but have never been through KiCad's parser or DRC. Do that first (step 1 below). If KiCad rejects something, fix it in the generator and regenerate (while the board is still unrouted), so the fix doesn't get lost.
+## Routing result (2026-11-18, KiCad 10.0.8 + KiCadRoutingTools)
+
+KiCad DRC: 0 errors, 0 unconnected items. The remaining warnings are silkscreen, `fp_cache` library-version mismatches and unconnected-net naming. 510 track segments, 47 vias. Routed in stages, each later stage keeping the earlier copper (`route.py --keep-input-copper` with `KICAD_RIP_PREEXISTING=0`), at 0.2 mm track/clearance and 0.6/0.3 mm vias:
+
+1. `prewire_post.py`: GB_A7-GB_A14 as concentric octagons around the screw post (an autorouter blocks the outer lines).
+2. The other finger-side nets (`GB_*`), F.Cu only, bus mode: no vias.
+3. Module-side A0-A15 and D0-D7, F.Cu preferred.
+4. CLK, /WR, /RD, /CS, /RST, TXS_OE, RST_HOLD, B.Cu preferred.
+5. Power (+5V_CART, VBUS, +3V3 at 0.5 mm) and the remaining signals. A few pad entries are narrowed (clearance down to 0.1875 mm, power to 0.2 mm at fine-pitch pads).
+6. GND into the pours, then fill.
+
+**HW-B7 is not met for D4, D6, D7** (edge → U2 → module: 30.6, 33.8, 31.1 mm; D0-D3 and D5 are 23.9-27.4 mm). This is set by placement, not routing: D6 and D7 leave the module at y 95.77 and their fingers start at y 127.0, so even a straight vertical path is 31.2 mm. The module-side routes are within about 1 mm of the shortest octilinear path. Meeting < 30 mm needs the module moved toward the fingers or the data GPIOs moved to lower pads.
+
+/CLK and +5V_CART run on B.Cu along the shoulder (y ≈ 124.7-125.1), just inside the finger rule area. The fingers are top-side only, and no vias are there.
+
+**History:** these files were first opened in KiCad (10.0.8) on 2026-11-18. Two generator bugs were fixed before routing: unescaped newlines in schematic strings, and a finger rule area that forbade J1's own pads.
 
 **After routing starts, do not run `gen_pcb.py` again.** It rewrites `mgb.kicad_pcb` from scratch. It now refuses to overwrite a board that has tracks unless you pass `--force`. For schematic changes after that, run `gen_kicad.py`, then use KiCad's *Update PCB from Schematic*.
 

@@ -1,0 +1,7 @@
+(version 1)
+
+# These GND pads are boxed in by neighbouring tracks, so the pour reaches each one with a single thermal
+# spoke. All three carry negligible current (0603 parts and one of the module's six GND pins).
+(rule "single thermal spoke on hemmed-in GND pads"
+  (constraint min_resolved_spokes 1)
+  (condition "A.Type == 'Pad' && A.NetName == 'GND' && (A.memberOfFootprint('R6') || A.memberOfFootprint('C6') || (A.memberOfFootprint('U1') && A.Pad_Number == '17'))"))
