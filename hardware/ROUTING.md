@@ -1,0 +1,85 @@
+# Routing handoff: mGB RP2350 cart
+
+The board is placed and ready to route. Placement is final unless a routing problem forces a change (see "What you may change").
+`../SPEC.md` is the design spec. The HW-* requirement IDs below refer to it.
+
+## State
+
+| File | What it is |
+|---|---|
+| `mgb.kicad_pcb` | Placed board, **not routed**. 36 footprints, nets assigned, GND pours (unfilled) on both layers, 2 keep-out rule areas. KiCad 8 format (version 20240108). |
+| `mgb.kicad_sch`, `mgb.net` | Schematic and netlist. Footprint `path`s in the board match the schematic symbol UUIDs. |
+| `mgb.kicad_pro` | Net classes and minimum design rules (below). |
+| `mgb.pretty/` | Project footprints: module, edge connector + cart outline, MIDI jack, TLP2361, TXS0108E with bypass pads. |
+| `fp_cache/` | Copies of the KiCad 8.0.9 library footprints used, so the generators run without KiCad. |
+| `mgb_placement.svg` | Placement preview with ratsnest. |
+| `gen_kicad.py`, `gen_pcb.py` | Generators for schematic/netlist/footprints and for placement. |
+
+**Nobody has opened these files in KiCad yet.** They were written by script and syntax-checked, but have never been through KiCad's parser or DRC. Do that first (step 1 below). If KiCad rejects something, fix it in the generator and regenerate (while the board is still unrouted), so the fix doesn't get lost.
+
+**After routing starts, do not run `gen_pcb.py` again.** It rewrites `mgb.kicad_pcb` from scratch. It now refuses to overwrite a board that has tracks unless you pass `--force`. For schematic changes after that, run `gen_kicad.py`, then use KiCad's *Update PCB from Schematic*.
+
+## Board
+
+- 2 layers (F.Cu, B.Cu), **0.8 mm thick** (DMG cart), ENIG or hard gold, 45° bevel on the finger edge. Board thickness is still to be confirmed against a real cart (SPEC HW-X1).
+- **The outline is inside footprints, not on the board.** The cart outline and screw-post hole are Edge.Cuts in J1 (`mgb:GB_Cart_DMG_32`), and the module's 15.48 mm square cutout is Edge.Cuts in U1. KiCad treats footprint Edge.Cuts as board edge, including in the Specctra export. If a tool doesn't, copy them to board-level Edge.Cuts.
+- On the KiCad page, the cart frame origin (centre of the finger row) is at (150, 130). Cart-frame x/y in `gen_pcb.py` map to page (150 + x, 130 + y).
+- Board 51.0 mm wide × 60.7 mm tall. The upper-right corner is notched for a shell rib. The shell's top is cut off by the user, so the top edge region is outside the shell.
+- The cart shell leaves **about 6 mm** of height above the board, which matters only if parts change.
+
+## Rules (already in `mgb.kicad_pro`)
+
+| | Track | Clearance | Via (dia/drill) |
+|---|---|---|---|
+| Default | 0.20 | 0.20 | 0.6 / 0.3 |
+| Power (`GND`, `+5V_CART`, `VBUS`, `+3V3`) | 0.50 | 0.20 | 0.8 / 0.4 |
+
+Board minimums: 0.15 mm track and clearance, 0.5 mm via, 0.3 mm drill, **0.3 mm copper to board edge**. The edge minimum matters at the module cutout, where the inner-ring pads sit exactly 0.30 mm from it.
+
+Rule areas in the board:
+- **Screw post keep-out:** a ring 1 mm wide around the shell screw-post hole. No copper on either layer.
+- **Edge fingers:** everything below the shoulder line (page y > 124.65). Tracks may run to the fingers, but no vias, parts or pour.
+
+GND pours cover both layers above the shoulder line. Fill them after routing and stitch them with vias.
+
+## Placement logic (keep it when routing)
+
+- **U1 (Core2350B2 module) is rotated 90°.** Its address side faces the fingers, its data/control side faces right, its P4 side (MIDI, VIN PWM, VCC sense, reset hold) faces the top, and its P2 side (VBUS, 3V3) faces left.
+- **Address bus:** A0–A15 leave the module's bottom edge in the same left-to-right order as the fingers. They go straight down through RN1–RN4 to fingers 6–21, splitting around the screw post.
+- **Data bus:** D0–D7 leave the module's right side, drop into U2 (TXS0108E, A side up), and leave U2's B side straight down to fingers 22–29, in order with no crossings. Keep edge → U2 → module under 30 mm (HW-B8).
+- **Reset hold:** RST_HOLD leaves the module's top-right corner pad (GPIO30). It runs down the outside of the right side to Q1, then to RN6 and finger 30 (/RST).
+- **VIN audio:** the chain runs from the VIN_PWM pad (top) through R14 … RV1 along the top right. One line, R17 → JP1, runs down the right edge to finger 31.
+- **VCC sense:** the divider (R7, R8, C3) is at the module's top-left corner pad (GPIO44). It's fed from +5V_CART, which comes up the left side from D1 and C1.
+- **MIDI in:** J2 (top edge, nose overhanging) → R9 / D2 → U3 → MIDI_RX on the module's top side.
+
+## Where the crossings are (route these deliberately)
+
+Drawn as straight lines, the ratsnest has 91 crossings. Almost all of them are these:
+1. **CLK, /WR, /RD, /CS.** They leave the module's right side, but their fingers (2–5) and RN5 are at the far left. Run them as one group on **B.Cu** under the address arrays.
+2. **+5V_CART.** Finger 1 (far left) feeds C1, D1, R7 (top left) and U2's VCCB pin with C5 (bottom right). Use **B.Cu**.
+3. **+3V3.** The module's 3V3 pad (left side) feeds C4 (U2 VCCA, bottom right), C6 (U3, top), and R27 (Q1 gate pull-up, right). Use **B.Cu**.
+4. **TXS_OE.** U2's OE pin is on the far side of the data group, so it needs one via to cross under it. R6 is its pull-down.
+
+## Footprint gotchas
+
+- **Module inner-ring pads (U1):** all pads are 1.7 mm on the 2.54 mm grid. Inner-ring pads escape either between the outer pads (0.84 mm gap: one 0.2 mm track at 0.2 mm clearance fits) or through a via in the diagonal gap between four pads (a 0.6 mm via fits). Nothing can be routed inside the cutout.
+- **U2 bypass pads (`mgb:TSSOP-20_TXS0108E_Bypass`):** under the chip body are solder-bridge pads joining each An to Bn (HW-B4), masked copper strips with small exposed ends. They're pads with the pin numbers, so they're already on the right nets. Don't route other nets under U2 on F.Cu.
+- **Edge fingers (J1):** top layer only. Bring tracks straight in from above.
+- **J2 (PJ-327C-4A):** pad 4 and the two NPTH holes are unconnected. Pad 1 (sleeve) is unconnected on MIDI IN.
+- **No-connect pins:** 22 module pins (USB, SWD, RUN/BOOTSEL, free GPIOs), RN6 elements 2–4 (6 pins), and J2 pad 1 are deliberately unconnected. They need no routing.
+
+## What you may change
+
+- Nudge passives and the arrays by a millimetre or two in KiCad if it helps routing. Keep J2 and RV1 at the top (the user wants the trimmer reachable through the cut-off shell top), and keep J2 clear of the notch.
+- **Swapping TXS0108E channels is not allowed:** the bypass pads assume the current An/Bn pairs.
+- **GPIO assignments:** A0–A15 must stay GPIO0–15 and D0–D7 GPIO16–23, because the PIO bus engine needs them contiguous. The control lines are GPIO24–29 (/WR, /RD, /CS, CLK, /RST sense, TXS OE). Any change to the GPIO map means updating `GPIO_NET` in `gen_kicad.py` and the pin map in `../SPEC.md`.
+- **Leave the lane clear for the USB cable.** It folds up and leaves through the cut-off shell top, roughly over page x 140–146 at the top of the board. Copper is fine there, but don't move tall parts into it.
+
+## Suggested flow
+
+1. Open `mgb.kicad_pro` in KiCad 8 or newer. Check that the board loads, then run `kicad-cli pcb drc mgb.kicad_pcb`. Before routing, expect only unconnected-item reports.
+2. Run *Update PCB from Schematic* once and confirm it reports no changes (no added or removed footprints, no net changes).
+3. Optionally pre-route the power nets and the four control lines on B.Cu.
+4. Export Specctra DSN, autoroute with Freerouting, and import the SES.
+5. Fill zones, add GND stitching vias, and run DRC until it's clean with zero unconnected items.
+6. Check the data-bus lengths (HW-B8) and check that nothing crosses the finger area except the finger tracks.

@@ -1,0 +1,11 @@
+Quantity,Manufacturer Part Number,Manufacturer,Digi-Key Part Number,Customer Reference,Description
+7,GRM1885C1H103JA01D,Murata,,C7 C8,"10nF C_0603_1608Metric (C0G, audio filter)"
+1,885012209047,Wurth Elektronik,,C9,"1uF C_1210_3225Metric (X7R 50 V: ~1.65 V DC bias, little capacitance loss)"
+1,SS14,onsemi,SS14CT-ND,D1,SS14 D_SMA
+1,BSS138,onsemi,,Q1,BSS138 SOT-23
+7,RC0603FR-075K1L,Yageo,311-5.10KHRCT-ND,R6 R7 R8 R27,5.1k R_0603_1608Metric
+6,RC0603FR-071KL,Yageo,,R14 R15 R17,1k R_0603_1608Metric
+6,RC0603FR-07100KL,Yageo,,R16,100k R_0603_1608Metric
+7,EXB-38V331JV,Panasonic,,RN1 RN2 RN3 RN4 RN5 RN6,"4x330R R_Array_Convex_4x0603 (4x0603 convex, isolated)"
+1,TC33X-2-103E,Bourns,TC33X-103ECT-ND,RV1,10k Potentiometer_Bourns_TC33X_Vertical
+1,TXS0108EPWR,Texas Instruments,,U2,TXS0108EPWR TSSOP-20_TXS0108E_Bypass

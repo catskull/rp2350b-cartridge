@@ -1,0 +1,19 @@
+Qty,Designators,Value,Footprint,Fitted,From Arduinoboy,To buy,Manufacturer,MPN,Digi-Key PN,Note
+1,C1,10uF,C_0805_2012Metric,yes,1,,,,,
+4,C3 C4 C5 C6,100nF,C_0603_1608Metric,yes,4,,,,,
+2,C7 C8,10nF,C_0603_1608Metric,yes,,2,Murata,GRM1885C1H103JA01D,,"C0G, audio filter"
+1,C9,1uF,C_1210_3225Metric,yes,,1,Wurth Elektronik,885012209047,,"X7R 50 V: ~1.65 V DC bias, little capacitance loss"
+1,D1,SS14,D_SMA,yes,,1,onsemi,SS14,SS14CT-ND,
+1,D2,BAV99,SOT-23,yes,1,,,,,
+1,J2,MIDI_IN,Jack_3.5mm_PJ-327C-4A,yes,1,,,,,
+1,Q1,BSS138,SOT-23,yes,,1,onsemi,BSS138,,
+4,R6 R7 R8 R27,5.1k,R_0603_1608Metric,yes,2,2,Yageo,RC0603FR-075K1L,311-5.10KHRCT-ND,
+1,R9,220,R_0603_1608Metric,yes,1,,,,,
+3,R14 R15 R17,1k,R_0603_1608Metric,yes,2,1,Yageo,RC0603FR-071KL,,
+1,R16,100k,R_0603_1608Metric,yes,,1,Yageo,RC0603FR-07100KL,,
+6,RN1 RN2 RN3 RN4 RN5 RN6,4x330R,R_Array_Convex_4x0603,yes,,6,Panasonic,EXB-38V331JV,,"4x0603 convex, isolated"
+1,RV1,10k,Potentiometer_Bourns_TC33X_Vertical,yes,,1,Bourns,TC33X-2-103E,TC33X-103ECT-ND,
+1,U1,Core2350B2,Waveshare_Core2350B2,yes,,1,Waveshare,Core2350B2,,buy from Waveshare (+ FPC USB adapter)
+1,U2,TXS0108EPWR,TSSOP-20_TXS0108E_Bypass,yes,,1,Texas Instruments,TXS0108EPWR,,
+1,U3,TLP2361,SO-6_TLP2361,yes,1,,,,,
+3,C2 C10 C11,330uF 10V,CP_EIA-7343-31_Kemet-D,DNP,,3,,,,"optional hold-up: polymer tantalum, 220-330 uF, 10 V, 7343-31 D case, <= 3.1 mm tall"

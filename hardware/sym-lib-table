@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "mgb")(type "KiCad")(uri "${KIPRJMOD}/mgb.kicad_sym")(options "")(descr "mGB cart project symbols"))
+)

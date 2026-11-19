@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.pyc
+# KiCad local state and backups
+*.kicad_prl
+*-backups/
+fp-info-cache
+_autosave-*
+*.lck
