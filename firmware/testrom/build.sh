@@ -1,9 +1,14 @@
 #!/bin/sh
-# Build the cart test ROM: build/cart_test.gb (needs RGBDS: brew install rgbds)
+# Build the test ROMs into build/ (needs RGBDS: brew install rgbds)
+#   cart_test.gb  bus soak test (checksum of the whole ROM over the cart bus)
+#   midi_mon.gb   shows bytes read from the cart MIDI register ($7FF0)
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
-rgbasm -o build/cart_test.o cart_test.asm
-rgblink -t -p 0xFF -o build/cart_test.gb -n build/cart_test.sym build/cart_test.o
-rgbfix -v -p 0xFF -t MGBTEST -m ROM -r 0 build/cart_test.gb
-echo "ROM: $(pwd)/build/cart_test.gb"
+for rom in cart_test:MGBTEST midi_mon:MIDIMON; do
+    name=${rom%%:*}; title=${rom##*:}
+    rgbasm -o build/$name.o $name.asm
+    rgblink -t -p 0xFF -o build/$name.gb -n build/$name.sym build/$name.o
+    rgbfix -v -p 0xFF -t $title -m ROM -r 0 build/$name.gb
+    echo "ROM: $(pwd)/build/$name.gb"
+done

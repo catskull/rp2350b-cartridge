@@ -151,7 +151,7 @@ Use the Pico SDK 2.x in C, with TinyUSB (included in the SDK).
 - **FW-U3 (MUST)** Run without USB attached, powered from the cart only.
 
 ### 5.7 MIDI routing
-- **FW-D1 (MUST)** Merge USB-MIDI out and DIN MIDI in into one byte FIFO (≥ 1024 bytes). Strip active sensing (`0xFE`). Pass all other bytes through unchanged, including running status.
+- **FW-D1 (MUST)** Merge USB-MIDI out and DIN MIDI in into one byte FIFO (≥ 1024 bytes). Strip active sensing (`0xFE`). Pass all other bytes through unchanged, including running status. *(Bring-up firmware also drops SysEx `F0…F7`, see §11.)*
 - **FW-D2 (MUST)** Expose the FIFO through the cart register interface (§7), only while the cart is in **mGB mode** (set by the ROM config, defaulting to on for the mGB ROM).
 - **FW-D3 (SHOULD)** Send the FIFO's overflow count and a byte-rate counter to the CDC log.
 - **FW-D4 (MAY)** Echo DIN MIDI in to USB-MIDI in (so the host can monitor it).
@@ -189,14 +189,14 @@ Use the Pico SDK 2.x in C, with TinyUSB (included in the SDK).
 | `0x7FF4–0x7FFF` | Read | Reserved, return `0xFF`. |
 
 - Decode the addresses regardless of the selected ROM bank. mGB only maps bank 1, and `0x7FF0–0x7FFF` is `0xFF` filler there.
-- A read is a pop **only** when /RD is low and the address equals `0x7FF0`. Advance the pop on the rising edge of /RD (or when the address changes), so that a single CPU read pops exactly one byte. ⚠ Verify on hardware that the CPU makes no duplicate reads of `0x7FF0`.
+- A read is a pop **only** when /RD is low and the address equals `0x7FF0`. Advance the pop on the rising edge of /RD (or when the address changes), so that a single CPU read pops exactly one byte. ~~⚠ Verify on hardware that the CPU makes no duplicate reads of `0x7FF0`.~~ Verified 2026-12-09 at normal speed: 98 bytes in, 98 popped (§11). Recheck in CGB double speed.
 
 ### 7.2 mGB changes (`MGB-`)
 - **MGB-1 (MUST)** In `_asmUpdateMidiBuffer`, before draining the serial ring buffer, read `0x7FF0`. If the value is not `0xFD`, process it through the same path a ring-buffer byte takes. Otherwise fall through to the existing serial ring-buffer logic. Link-port and Arduinoboy input must keep working.
 - **MGB-2 (MUST)** Keep the SIO interrupt enabled, for Arduinoboy compatibility.
 - **MGB-3 (SHOULD)** Change `NR50_REG = 0x77` to `0xFF` (VIN to both outputs), or make it a menu toggle stored with the presets.
 - **MGB-4 (MUST)** Change the version string to mark the build (e.g. `1.3.3-cart1`).
-- **MGB-5 (MUST)** Choose a build path and document it: (a) build the existing source with `gbdk-n` (a pinned submodule, ideally in a container), or (b) port to GBDK-2020, or (c) binary-patch the 1.3.3 ROM. Option (a) is preferred. The resulting ROM must keep header type `0x02`, the RAM size, and a correct header checksum.
+- **MGB-5 (MUST)** Choose a build path and document it: (a) build the existing source with `gbdk-n` (a pinned submodule, ideally in a container), or (b) port to GBDK-2020, or (c) binary-patch the 1.3.3 ROM. Option (a) is preferred. The resulting ROM must keep header type `0x02`, the RAM size, and a correct header checksum. **Chosen for now: (c)**, `firmware/mgbpatch/patch_mgb.py` (§11).
 - **MGB-6 (SHOULD)** Read up to N bytes (e.g. 8) per `_asmUpdateMidiBuffer` call, or until `0xFD`, so that dense streams (e.g. pitch bend) don't lag.
 
 ## 8. Tests and acceptance (`TST-`)
@@ -226,3 +226,29 @@ Use the Pico SDK 2.x in C, with TinyUSB (included in the SDK).
 - RP2350 A4 and 5V tolerance: https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge/
 - TXS0108E datasheet: https://www.ti.com/lit/ds/symlink/txs0108e.pdf
 - Pan Docs (cart pinout, MBCs, NR50): https://gbdev.io/pandocs/
+
+## 11. Bring-up log (rev A, board 1)
+
+Results on the first hand-assembled board, 2026-12-09. Firmware: `firmware/bringup` (Pico SDK 2.3); test ROMs: `firmware/testrom` (RGBDS); mGB patch: `firmware/mgbpatch`.
+
+**Verified**
+- Module is RP2350B **A4** (§9.1). No shorts; D1, Q1, the VCC divider and the reset hold work: /RST is held low until firmware releases it.
+- With USB connected and the Game Boy off, cart VCC reads 0.02 V: no back-feed through D1 (first half of TST-7).
+- **Bus:** the cart test ROM (sums all 32 KB over the bus against the header checksum, pseudo-random fill above `$0800`) boots and loops with PASS climbing and FAIL 0: A0–A14 and D0–D7 through the TXS0108E are good.
+- **mGB 1.3.3** boots and runs from the MBC1 engine, with save RAM (385 writes at first boot). Normal-speed bus only so far.
+- **USB-MIDI:** composite CDC + MIDI device ("mGB Cart", test VID/PID `1209:0001`). Bytes reach the Game Boy through `0x7FF0`: 98 in, 98 popped by the MIDI monitor ROM, no duplicates, no overflow. Patched mGB plays notes from USB.
+- **DIN MIDI (TRS):** works end to end into mGB. Tested with the Arduinoboy Pro reflashed as a USB-MIDI → serial MIDI adapter (`firmware/arduinoboy_midi_test`; its original firmware is backed up in `firmware/arduinoboy_backup`).
+
+**Decisions and deviations**
+- **Bus engine (PIO + DMA, FW-B2):** `gb_addr` (pio1) turns the address into a RAM pointer continuously (A14 = 0: a 64 KB image holding bank 0 and the live save-RAM window; A14 = 1: the switchable bank, base in its X register, so a bank switch is one FIFO write). Two chained DMA channels fetch the byte into `gb_data` (pio0), which drives D0–D7; `gb_oe` (pio0) enables the pins only for /RD low, /WR high and A15 low, or A000–BFFF with /CS low. The sampling rate is calibrated at boot so the DMA never falls behind (70 ns at 200 MHz). Address to data is ~80–145 ns, with no CPU in the path. Core 1 handles writes (latched on /WR rising), MBC1 banking and the MIDI register bytes. Deviations: save RAM reads return data even while RAM is disabled (a real cart returns open bus), and MBC1 mode-1 bank-0 or RAM-bank switches copy 16/8 KB (~20–40 µs). The first version was a core-1 polling loop (~100–250 ns), which was too slow for the Analogue Pocket. MBC1 and plain 32 KB ROMs only.
+- **Clock:** 200 MHz at 1.15 V core (FW-B3 build-time constant `SYS_CLOCK_KHZ`); the read path is ~20 instructions, ~100–125 ns per loop.
+- **mGB patch (MGB-5 option c):** `_asmUpdateMidiBuffer` (`2DFF`) jumps to a hook at `7E00` (free bank-1 space) that reads `0x7FF0` and hands any byte other than `FD` to mGB's own byte handler (`2E13`); otherwise the original link-port path runs (MGB-1, MGB-2). Version marker "C" on screen (MGB-4). MGB-3 (NR50 = `FF`) is a separate "mGB + VIN" ROM (marker "V"), because with JP1 open the VIN pin floats. MGB-6 not needed: mGB's main loop already drains one byte per pass with no lag observed.
+- **SysEx dropped (beyond FW-D1):** mGB ignores `F0` but runs the SysEx data bytes through the last channel status as notes/CCs, and macOS sends a MIDI-CI discovery SysEx whenever the port opens. The firmware drops `F0…F7` (real-time bytes inside still pass).
+- **Cart VCC thresholds:** start after 20 ms above 4.4 V, stop after 10 ms below 4.2 V. The 10 ms debounce is slower than FW-B6's 1 ms; revisit with the save-to-flash work.
+- **Power:** without USB the module runs from cart VCC through D1, roughly 50 mA more than a normal cart. On worn batteries (DMG/Pocket) this gave a reset loop right after the boot logo; fresh batteries fixed it. The firmware keeps a power log (console `l`) for this.
+- **VIN audio:** PWM on GPIO34, 781 kHz carrier, samples from a 32 kHz timer (not DMA yet). Plays a 440 Hz test tone or a mono synth on MIDI channel 6 (mGB uses 1–5).
+
+- **Analogue Pocket:** works with the PIO engine, including cart MIDI into mGB. The Pocket powers the cart in short bursts first (~110 ms, then again ~600 ms later), and at start-up reads the whole ROM linearly at ~0.3 µs per byte before running the game live from the cart. The polling engine couldn't keep up with that scan (blank screen). The cart serves as soon as cart VCC is seen (no start debounce) for consoles that read immediately. Cart /RST reset (`r`) is not a clean reboot on the Pocket. The Pocket mixes cartridge VIN audio: streamed audio plays with the "mGB + VIN" ROM and JP1 closed.
+
+**Not done yet**
+- CGB/AGB double speed (TST-2), save RAM to flash (FW-S2), mass storage / ROM upload (FW-U2), MBC3/MBC5, PIO bus engine, VIN audio on hardware (TST-9).

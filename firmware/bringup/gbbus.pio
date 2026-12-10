@@ -1,0 +1,75 @@
+; Cart bus data path (FW-B2): PIO + DMA serve every cart read with no CPU involvement.
+;
+;   gb_addr (pio1) --RX FIFO--> DMA A --> DMA B read address
+;   DMA B reads the byte --> gb_data (pio0) TX FIFO --> D0-D7
+;   gb_oe (pio0) drives the D0-D7 directions from /RD, /WR, /CS, A13-A15
+;
+; Core 1 only handles writes (mapper, save RAM) and the MIDI registers, by updating the memory the pointers
+; reach and the bank base in gb_addr's X register.
+
+.pio_version 1
+
+; Turns the address into a pointer, continuously:
+;   A14 = 0: Y << 16 | A15..A0   (the 64 KB image: bank 0 at 0000-3FFF, save RAM window at A000-BFFF)
+;   A14 = 1: X << 14 | A13..A0   (the switchable ROM bank, 16 KB aligned)
+; X is reloaded from the TX FIFO every pass (pull noblock leaves it unchanged when nothing is queued), so a
+; bank switch is one FIFO write. IN_BASE = GPIO0, JMP_PIN = GPIO14 (A14), ISR shifts left, no autopush.
+; The clock divider is calibrated so this never outruns the DMA (a full RX FIFO would add stale entries).
+.program gb_addr
+.wrap_target
+    pull noblock
+    mov x, osr
+    jmp pin hi
+    in y, 16
+    in pins, 16
+    jmp done
+hi:
+    in x, 18
+    in pins, 14
+done:
+    push block
+.wrap
+
+; Puts each byte from the DMA on D0-D7. OUT_BASE = GPIO16, 8 pins.
+.program gb_data
+.wrap_target
+    pull block
+    out pins, 8
+.wrap
+
+; Drives D0-D7 only for a cart read: /RD low and /WR high, and either A15 low (ROM) or A15:A14:A13 = 101
+; with /CS low (save RAM; served whether or not RAM is enabled). Anything else releases the bus.
+; IN_BASE = GPIO13: bit 0 A13, 1 A14, 2 A15, 3-10 D0-D7, 11 /WR, 12 /RD, 13 /CS. OSR shifts right.
+; OUT_BASE = GPIO16, 8 pins (for mov pindirs).
+.program gb_oe
+.wrap_target
+top:
+    mov osr, pins
+    out y, 2            ; A14:A13
+    out x, 1            ; A15
+    out null, 8         ; D0-D7
+    jmp !x rom
+    jmp !y off          ; A15 high: save RAM needs A14:A13 = 01
+    jmp y-- s1
+s1:
+    jmp !y s2
+    jmp off
+s2:
+    out y, 3            ; /CS:/RD:/WR must be 001
+    jmp !y off
+    jmp y-- s3
+s3:
+    jmp !y on
+    jmp off
+rom:
+    out y, 2            ; /RD:/WR must be 01
+    jmp !y off
+    jmp y-- r1
+r1:
+    jmp !y on
+off:
+    mov pindirs, null
+    jmp top
+on:
+    mov pindirs, ~null
+.wrap

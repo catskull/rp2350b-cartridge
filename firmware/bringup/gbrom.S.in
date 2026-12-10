@@ -1,7 +1,20 @@
-// The Game Boy test ROM, in .data so the SDK copies it to RAM at boot (core 1 must not touch flash).
+// Game Boy ROMs, in .data so the SDK copies them to RAM at boot (core 1 must not touch flash).
+// 16 KB aligned: the PIO engine forms bank pointers as base >> 14.
 .section .data.gbrom, "aw"
-.balign 4
-.global gbrom, gbrom_end
-gbrom:
-.incbin "@GBROM@"
-gbrom_end:
+.balign 16384
+.global rom_mgb, rom_mgb_end, rom_mgbvin, rom_mgbvin_end, rom_test, rom_test_end, rom_midi, rom_midi_end
+rom_mgb:
+.incbin "@GBROM_MGB@"
+rom_mgb_end:
+.balign 16384
+rom_test:
+.incbin "@GBROM_TEST@"
+rom_test_end:
+.balign 16384
+rom_midi:
+.incbin "@GBROM_MIDI@"
+rom_midi_end:
+.balign 16384
+rom_mgbvin:
+.incbin "@GBROM_MGBVIN@"
+rom_mgbvin_end:
