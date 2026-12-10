@@ -441,10 +441,11 @@ void gb_cart_poll(void) {
     case '-': if (gain16 > 4) gain16 -= 4; printf("audio gain %d/16\n", gain16); break;
     case 'l': diag_print(); break;
     case 'a': {                              // palettes + attribute map of the last frame
-        printf("palettes at %04x:", GB_PALETTE_ADDR);
-        for (int i = 0; i < 64; i++) printf("%s%02x", i % 8 ? " " : "\n  ", gb_mem[GB_PALETTE_ADDR + i]);
         uint8_t r = gb_mem[READY_ADDR];
-        const uint8_t *at = gb_mem + 0x4000 + (r & 1) * 0x2000 + GB_FRAME_BYTES;
+        const uint8_t *fb = gb_mem + 0x4000 + (r & 1) * 0x2000;
+        printf("palettes of frame %u (CGB 15-bit, darkest .. brightest):", r);
+        for (int i = 0; i < 64; i += 2) printf("%s%04x", i % 8 ? " " : "\n  ", fb[GB_PAL_OFFSET + i] | fb[GB_PAL_OFFSET + i + 1] << 8);
+        const uint8_t *at = fb + GB_FRAME_BYTES;
         printf("\nattributes of frame %u:\n", r);
         for (int y = 0; y < 18; y++) {
             for (int x = 0; x < 20; x++) printf("%02x", at[y * 32 + x]);

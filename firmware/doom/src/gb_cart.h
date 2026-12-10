@@ -6,7 +6,8 @@
 #include <stdbool.h>
 
 #define GB_FRAME_BYTES (360 * 16)            // 20x18 tiles, 2bpp
-#define GB_BUFFER_BYTES (GB_FRAME_BYTES + 18 * 32)   // + CGB attribute map (palette, VRAM bank)
+#define GB_PAL_OFFSET (GB_FRAME_BYTES + 18 * 32)    // after the CGB attribute map (palette, VRAM bank): 0x18C0
+#define GB_BUFFER_BYTES (GB_PAL_OFFSET + 64)         // + the frame's 8 CGB palettes
 #define GB_PALETTE_ADDR 0x3f80               // CGB BG palettes (64 bytes) in the ROM bank, read once at start
 
 #ifdef __cplusplus

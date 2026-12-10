@@ -9,7 +9,8 @@
 ;                $3F80-$3FBF = the 8 CGB background palettes (the cart's color ramps), loaded at start.
 ;   $4000-$7FFF  two frame buffers: $4000 for even frame numbers, $6000 for odd ones. Each is 360 tiles x 16
 ;                bytes (tiles 0-239 = rows 0-11, then 240-359 = rows 12-17), then the 18 x 32 attribute map
-;                (palette per tile, and the VRAM bank bit: frame n goes to VRAM bank n & 1).
+;                (palette per tile, and the VRAM bank bit: frame n goes to VRAM bank n & 1), then at +$18C0 the
+;                frame's 8 CGB palettes (64 bytes), loaded in the VBlank that shows it.
 ;   write $2000  buttons, 1 = pressed: 0 A, 1 B, 2 Select, 3 Start, 4 Right, 5 Left, 6 Up, 7 Down.
 ;   write $3000  request frame n (1-255, 0 skipped, 255 wraps to 2 so the parity keeps alternating): the cart
 ;                renders its latest Doom frame into buffer n & 1, then sets $3FF0 = n. The ROM requests n + 1
@@ -69,6 +70,8 @@ hN:     ds 1                               ; frame being requested / copied
 hVbl:   ds 1                               ; set by every VBlank
 hJoy:   ds 1                               ; buttons last sent
 hJoyAge: ds 1                              ; frames since they were last sent
+hPalHi: ds 1                               ; CGB: high byte of the shown frame's palettes ($58C0 / $78C0)
+hPalNew: ds 1                              ; CGB: load them in the next VBlank (with the map flip)
 hCopying: ds 1                             ; DMG: a frame copy is in progress (or done, waiting to show)
 hInVbl: ds 1                               ; DMG: this VBlank's once-only work is done
 
@@ -134,6 +137,7 @@ Start:
     ldh [hVbl], a
     ldh [hJoy], a
     ldh [hJoyAge], a
+    ldh [hPalNew], a
     ld [CART_JOY], a
     ld a, SPLIT_LINE - 1
     ldh [rLYC], a
@@ -206,6 +210,12 @@ MainLoop:
     ld c, 36 - 1
     call Hdma
 
+    ld a, b                                ; its palettes: buffer + $18C0 ($58C0 even, $78C0 odd)
+    and 1
+    swap a
+    add a
+    add $58
+    ldh [hPalHi], a
     ld a, b                                ; show it from the next VBlank
     and 1
     add a
@@ -213,6 +223,8 @@ MainLoop:
     add a
     or LCDC_TOP
     ldh [hLcdc], a
+    ld a, 1
+    ldh [hPalNew], a                       ; with its palettes, in the same VBlank
     call WaitVbl
     jr MainLoop
 
@@ -261,6 +273,26 @@ VBlank:
     push bc
     ldh a, [hLcdc]
     ldh [rLCDC], a
+    ldh a, [hPalNew]                       ; a new frame: its 8 palettes (64 bytes from the cart, ~270 cycles)
+    and a
+    jr z, .nopal
+    xor a
+    ldh [hPalNew], a
+    push hl
+    ldh a, [hPalHi]
+    ld h, a
+    ld l, $C0
+    ld a, $80
+    ldh [rBCPS], a
+    ld c, LOW(rBCPD)
+    ld b, 64
+.pal:
+    ld a, [hli]
+    ldh [c], a
+    dec b
+    jr nz, .pal
+    pop hl
+.nopal:
     ld a, 1
     ldh [hVbl], a
 

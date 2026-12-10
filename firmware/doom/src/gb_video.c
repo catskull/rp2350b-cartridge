@@ -728,8 +728,15 @@ void __no_inline_not_in_flash_func(new_frame_stuff)() {
 #include "doom/doomstat.h"
 #include "doom/d_items.h"
 
+// Colors (CGB): 8 palettes ("ramps", darkest .. brightest), and each tile uses the one that fits its mean color
+// best, with ordered dither between the ramp's 4 colors by brightness. The ramps adapt to the scene: every
+// frame, each pixel is counted towards the ramp color it was nearest to, and after the frame each color moves
+// towards the mean of its pixels (one k-means step per frame, damped, so the palettes follow the scene without
+// flicker). A ramp no tile chose is reseeded from the worst-fitting tile. The frame carries the 8 palettes it
+// was drawn with; the ROM loads them with the map flip. In a level the HUD keeps fixed ramps: gray (labels),
+// red (numbers), and blue / yellow while that key is held. They start as the fixed ramps below.
 #define NRAMP 8
-static const uint8_t ramp_rgb[NRAMP][4][3] = {   // darkest .. brightest, in display (gamma-lifted) space
+static const uint8_t FIXED_RGB[NRAMP][4][3] = {   // darkest .. brightest, in display (gamma-lifted) space
     {{0, 0, 0}, {0x55, 0x55, 0x55}, {0xaa, 0xaa, 0xaa}, {0xff, 0xff, 0xff}},   // 0 gray
     {{0, 0, 0}, {0x5e, 0x4c, 0x38}, {0xb0, 0x98, 0x78}, {0xff, 0xf0, 0xd8}},   // 1 tan
     {{0, 0, 0}, {0x50, 0x30, 0x10}, {0x9c, 0x64, 0x30}, {0xe8, 0xb0, 0x70}},   // 2 brown
@@ -740,6 +747,15 @@ static const uint8_t ramp_rgb[NRAMP][4][3] = {   // darkest .. brightest, in dis
     {{0, 0, 0}, {0x3c, 0x3c, 0x1c}, {0x80, 0x78, 0x4c}, {0xd0, 0xc8, 0xa0}},   // 7 olive
 };
 enum { R_GRAY, R_TAN, R_BROWN, R_RED, R_ORANGE, R_GREEN, R_BLUE, R_OLIVE };
+enum { S_GRAY, S_RED, S_BLUE, S_YELLOW };          // HUD palette slots in a level (fixed)
+
+static uint8_t ramp_rgb[NRAMP][4][3];             // the palettes of the frame being drawn
+static bool ramp_fixed[NRAMP];
+typedef struct { uint32_t r, g, b, n; } col_acc_t;
+static col_acc_t ramp_acc[NRAMP][4];              // this frame's pixels nearest each ramp color
+static uint32_t ramp_tiles[NRAMP];
+#define NWORST 8
+static struct { int err; uint8_t c[3]; } worst[NWORST];   // worst-fitting tiles (for reseeding)
 
 static uint16_t ramp_pos[NRAMP][256];             // luma -> position on the ramp, 0..768 (256 per step)
 static uint8_t ramp_col[NRAMP][256][3];           // luma -> ramp color at that position
@@ -748,6 +764,7 @@ static bool tables_ready;
 #define LUMA(r, g, b) (((r) * 77 + (g) * 150 + (b) * 29) >> 8)
 
 static void gb_tables_init(void) {
+    if (!tables_ready) memcpy(ramp_rgb, FIXED_RGB, sizeof ramp_rgb);
     for (int p = 0; p < NRAMP; p++) {
         int L[4];
         for (int k = 0; k < 4; k++) L[k] = LUMA(ramp_rgb[p][k][0], ramp_rgb[p][k][1], ramp_rgb[p][k][2]);
@@ -772,6 +789,7 @@ static void gb_tables_init(void) {
 }
 
 void gb_palette_bytes(uint8_t out[64]) {         // CGB BG palettes 0-7, 15-bit BGR little endian
+    if (!tables_ready) gb_tables_init();
     for (int p = 0; p < NRAMP; p++)
         for (int k = 0; k < 4; k++) {
             uint v = (ramp_rgb[p][k][0] >> 3) | (ramp_rgb[p][k][1] >> 3) << 5 | (ramp_rgb[p][k][2] >> 3) << 10;
@@ -838,9 +856,20 @@ static void __not_in_flash_func(pack_tile_row)(uint8_t *buf, int ty, uint8_t ban
             const uint8_t *c = ramp_col[p][my];
             int dr = mr - c[0], dg = mg - c[1], db = mb - c[2];
             int e = (dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db);
-            if (p == R_GRAY) e -= 6;                 // a little bias to gray: less color noise on neutral walls
+            if (p == S_GRAY && ramp_fixed[p]) e -= 6;   // a little bias to gray: less color noise on neutral walls
             if (e < best_err) { best_err = e; best = p; }
         }
+        bool learn = !ramp_fixed[best];
+        if (learn) {
+            ramp_tiles[best]++;
+            int w = 0;                               // the worst fits, for reseeding unused ramps
+            for (int i = 1; i < NWORST; i++) if (worst[i].err < worst[w].err) w = i;
+            if (best_err > worst[w].err) {
+                worst[w].err = best_err;
+                worst[w].c[0] = (uint8_t)mr; worst[w].c[1] = (uint8_t)mg; worst[w].c[2] = (uint8_t)mb;
+            }
+        }
+        col_acc_t *acc = ramp_acc[best];
         const uint16_t *pos = ramp_pos[best];
         uint8_t *t = tile_at(buf, ty, tx);
         for (int y = 0; y < 8; y++) {
@@ -848,10 +877,15 @@ static void __not_in_flash_func(pack_tile_row)(uint8_t *buf, int ty, uint8_t ban
             const uint8_t *bay = gb_bayer[y & 3];
             uint lo = 0, hi = 0;
             for (int i = 0; i < 8; i++, px += 3) {
-                uint level = (pos[LUMA(px[0], px[1], px[2])] + (bay[i & 3] * 2 + 1) * 8) >> 8;
+                uint ps = pos[LUMA(px[0], px[1], px[2])];
+                uint level = (ps + (bay[i & 3] * 2 + 1) * 8) >> 8;
                 if (level > 3) level = 3;
                 lo = (lo << 1) | (level & 1);
                 hi = (hi << 1) | (level >> 1);
+                if (learn) {
+                    col_acc_t *a = &acc[(ps + 128) >> 8 > 3 ? 3 : (ps + 128) >> 8];
+                    a->r += px[0]; a->g += px[1]; a->b += px[2]; a->n++;
+                }
             }
             t[y * 2] = (uint8_t)lo;
             t[y * 2 + 1] = (uint8_t)hi;
@@ -906,7 +940,7 @@ static void hud_number(int cx, int y, int v, int vs) {   // 2x-wide digits (vs: 
 static void hud_draw(uint8_t *buf, uint8_t bank_attr) {
     const player_t *pl = &players[consoleplayer];
     memset(hud, 0, sizeof hud);
-    memset(hud_ramp, R_GRAY, sizeof hud_ramp);
+    memset(hud_ramp, S_GRAY, sizeof hud_ramp);
     hud_text(6, 0, "HEALTH", 2);
     hud_text(48 + 12, 0, "AMMO", 2);
     hud_text(96 + 9, 0, "ARMOR", 2);
@@ -914,11 +948,11 @@ static void hud_draw(uint8_t *buf, uint8_t bank_attr) {
     int am = weaponinfo[pl->readyweapon].ammo;
     if (am != am_noammo) hud_number(72, 9, pl->ammo[am], 2);
     hud_number(120, 9, pl->armorpoints, 2);
-    for (int r = 0; r < 3; r++) for (int tx = 0; tx < 18; tx++) if (r) hud_ramp[r][tx] = R_RED;
-    static const uint8_t key_ramp[3] = {R_BLUE, R_ORANGE, R_RED};
+    for (int r = 0; r < 3; r++) for (int tx = 0; tx < 18; tx++) if (r) hud_ramp[r][tx] = S_RED;
+    static const uint8_t key_ramp[3] = {S_BLUE, S_YELLOW, S_RED};
     for (int k = 0; k < 3; k++) {             // blue / yellow / red: card or skull key
+        if (!pl->cards[k] && !pl->cards[k + 3]) continue;   // (empty: gray, black)
         hud_ramp[k][18] = hud_ramp[k][19] = key_ramp[k];
-        if (!pl->cards[k] && !pl->cards[k + 3]) continue;
         for (int y = 1; y < 7; y++)
             for (int x = 146; x < 158; x++) hud[k * 8 + y][x] = (y == 1 || y == 6 || x == 146 || x == 157) ? 2 : 3;
     }
@@ -978,11 +1012,65 @@ static void hud_draw_dmg(uint8_t *buf) {        // 160x12 at lines 60-71: number
     }
 }
 
+static void fix_ramp(int slot, int r) {
+    memcpy(ramp_rgb[slot], FIXED_RGB[r], sizeof ramp_rgb[slot]);
+    ramp_fixed[slot] = true;
+}
+
+static void palettes_begin(int mode) {          // the HUD's fixed ramps, lookup tables, fresh statistics
+    memset(ramp_fixed, 0, sizeof ramp_fixed);
+    if (mode == MODE_LEVEL) {
+        const player_t *pl = &players[consoleplayer];
+        fix_ramp(S_GRAY, R_GRAY);
+        fix_ramp(S_RED, R_RED);
+        if (pl->cards[0] || pl->cards[3]) fix_ramp(S_BLUE, R_BLUE);
+        if (pl->cards[1] || pl->cards[4]) fix_ramp(S_YELLOW, R_ORANGE);
+    }
+    gb_tables_init();
+    memset(ramp_acc, 0, sizeof ramp_acc);
+    memset(ramp_tiles, 0, sizeof ramp_tiles);
+    for (int i = 0; i < NWORST; i++) worst[i].err = -1;
+}
+
+static void palettes_end(uint8_t *buf) {        // this frame's palettes into the buffer, then learn for the next
+    gb_palette_bytes(buf + GB_PAL_OFFSET);
+    for (int p = 0; p < NRAMP; p++) {
+        if (ramp_fixed[p]) continue;
+        uint8_t (*rp)[3] = ramp_rgb[p];
+        if (!ramp_tiles[p]) {                    // unused: reseed around the worst-fitting tile's color
+            int w = -1;
+            for (int i = 0; i < NWORST; i++) if (worst[i].err > 0 && (w < 0 || worst[i].err > worst[w].err)) w = i;
+            if (w < 0) continue;
+            static const uint8_t scale[4] = {80, 160, 255, 255};   // x/256; the brightest lifted below
+            for (int k = 0; k < 4; k++)
+                for (int c = 0; c < 3; c++) {
+                    int v = worst[w].c[c] * scale[k] >> 8;
+                    if (k == 3) v = v + (255 - v) / 3;
+                    rp[k][c] = (uint8_t)v;
+                }
+            worst[w].err = -1;
+            continue;
+        }
+        for (int k = 0; k < 4; k++) {            // towards the mean of the pixels nearest each color (damped)
+            const col_acc_t *a = &ramp_acc[p][k];
+            if (!a->n) continue;
+            uint32_t m[3] = {a->r / a->n, a->g / a->n, a->b / a->n};
+            for (int c = 0; c < 3; c++) rp[k][c] = (uint8_t)((rp[k][c] + 3 * m[c] + 2) >> 2);
+        }
+        for (int i = 1; i < 4; i++)              // keep darkest .. brightest
+            for (int j = i; j > 0 && LUMA(rp[j][0], rp[j][1], rp[j][2]) < LUMA(rp[j - 1][0], rp[j - 1][1], rp[j - 1][2]); j--) {
+                uint8_t t[3];
+                memcpy(t, rp[j], 3); memcpy(rp[j], rp[j - 1], 3); memcpy(rp[j - 1], t, 3);
+            }
+    }
+}
+
 void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr, bool dmg) {
     if (!tables_ready) gb_tables_init();
     if (!initialized) {
         memset(buf, 0, GB_BUFFER_BYTES);
         for (int ty = 0; ty < 18; ty++) for (int tx = 0; tx < 32; tx++) buf[GB_FRAME_BYTES + ty * 32 + tx] = bank_attr;
+        gb_palette_bytes(buf + GB_PAL_OFFSET);
         return;
     }
 #if USE_INTERP
@@ -992,6 +1080,7 @@ void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr, bool 
     new_frame_stuff();
     if (display_video_type != VIDEO_TYPE_SAVING) {   // saving: flash is busy, keep the last frame
         int mode = menuactive ? MODE_MENU : display_video_type == VIDEO_TYPE_DOUBLE ? MODE_LEVEL : MODE_FULL;
+        if (!dmg) palettes_begin(mode);
         int src_lines = mode == MODE_LEVEL ? MAIN_VIEWHEIGHT : SCREENHEIGHT;
         int out_lines = dmg ? (mode == MODE_LEVEL ? 60 : 72) : (mode == MODE_LEVEL ? 120 : 144);
         uint wline = mode == MODE_MENU ? 3 : 2;
@@ -1045,6 +1134,7 @@ void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr, bool 
             if (dmg) hud_draw_dmg(buf);
             else hud_draw(buf, bank_attr);
         }
+        if (!dmg) palettes_end(buf);
     }
 #if USE_INTERP
     if (interp_updated && need_save) {
