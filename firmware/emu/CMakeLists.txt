@@ -15,7 +15,7 @@ configure_file(gbrom.S.in ${CMAKE_CURRENT_BINARY_DIR}/gbrom.S @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/gbrom.S PROPERTIES OBJECT_DEPENDS "${DISPLAY_ROM};${GAME_ROM}")
 
 add_executable(mgb_emu main.c ${PGB}/examples/sdl2/minigb_apu/minigb_apu.c ${CMAKE_CURRENT_BINARY_DIR}/gbrom.S)
-target_include_directories(mgb_emu PRIVATE ${PGB} ${PGB}/examples/sdl2/minigb_apu)
+target_include_directories(mgb_emu PRIVATE ${PGB} ${PGB}/examples/sdl2/minigb_apu ${CMAKE_CURRENT_LIST_DIR}/gbrom/build)
 target_compile_definitions(mgb_emu PRIVATE ENABLE_SOUND=1 ENABLE_LCD=1 PEANUT_GB_12_COLOUR=0
                            MINIGB_APU_AUDIO_FORMAT_S16SYS=1 AUDIO_SAMPLE_RATE=32768 PICO_STACK_SIZE=0x1000)
 pico_generate_pio_header(mgb_emu ${CMAKE_CURRENT_LIST_DIR}/../doom/src/gbbus.pio)

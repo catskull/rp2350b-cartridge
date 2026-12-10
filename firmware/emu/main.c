@@ -36,6 +36,7 @@ static struct minigb_apu_ctx apu;
 uint8_t audio_read(uint16_t addr) { return minigb_apu_audio_read(&apu, addr); }
 void audio_write(uint16_t addr, uint8_t val) { minigb_apu_audio_write(&apu, addr, val); }
 #include "peanut_gb.h"
+#include "logo.h"                            // generated: gbrom/logo.txt -> boot_logo[48]
 
 #define PIN_D0      16
 #define PIN_WR      24
@@ -76,6 +77,8 @@ extern const uint32_t game_rom_size;
 #define BUS_PIO_DATA pio0
 static const uint SM_ADDR = 0, SM_WR = 1, SM_DATA = 0, SM_OE = 1;
 
+static int dma_b = -1;                       // its read address = the last byte the Game Boy read
+
 static void bus_start(void) {
     PIO pa = BUS_PIO_ADDR, pd = BUS_PIO_DATA;
     uintptr_t base = (uintptr_t)gb_mem >> 16;
@@ -93,7 +96,7 @@ static void bus_start(void) {
     pio_sm_claim(pa, SM_ADDR); pio_sm_claim(pa, SM_WR); pio_sm_claim(pd, SM_DATA); pio_sm_claim(pd, SM_OE);
 
     int dma_a = dma_claim_unused_channel(true);
-    int dma_b = dma_claim_unused_channel(true);
+    dma_b = dma_claim_unused_channel(true);
     busctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_W_BITS | BUSCTRL_BUS_PRIORITY_DMA_R_BITS;
 
     pio_sm_config c = gb_addr_program_get_default_config(off_addr);
@@ -157,7 +160,27 @@ static void bus_start(void) {
 static volatile bool cart_power, want_reset;
 static volatile uint32_t vcc_mv, starts;
 
+// Boot logo: the boot ROM reads the header logo (0104-0133) twice, first to draw it, then ~2 s later to check
+// it against its own copy (a mismatch locks the console). The custom logo is served for the first read, and the
+// real one (from the display ROM) is back in place well before the check (LOGO_MS after the start).
+// The Analogue Pocket instead checks the logo itself, ~31 ms after power-on: it reads 7F08, 7F09, 7F03, 7FFF,
+// then 0104-0133 (~11 us a byte), and from ~55 ms the whole ROM. A Game Boy's boot ROM reads nothing outside the
+// header (0104-014F) before its own check. So until LOGO_MS the main loop watches the address bus (the bus
+// DMA's read pointer follows it continuously), and any ROM address past the header means the Pocket (or another
+// reader): the real logo goes back at once (the first 7Fxx read comes ~28 us before the logo).
+#define LOGO_ADDR 0x104
+#define LOGO_MS   700
+enum { LOGO_IDLE, LOGO_WATCH };
+static volatile int logo_state;
+static uint32_t logo_t0, logo_shown, logo_withdrawn, logo_wd_addr, logo_wd_us;
+#define TRACE_N 400
+static uint16_t trace_off[TRACE_N];          // address-bus changes (ROM area) after the last start (console t)
+static uint32_t trace_us[TRACE_N], trace_n;
+
 static void cart_start(void) {               // from the pace interrupt
+    memcpy(gb_mem + LOGO_ADDR, boot_logo, sizeof boot_logo);
+    logo_t0 = time_us_32();
+    logo_state = LOGO_WATCH;
     gb_mem[READY_ADDR] = 0;
     want_reset = true;                       // the game starts over with the Game Boy
     gpio_put(PIN_OE, 1);
@@ -486,11 +509,15 @@ static void status(void) {
            "audio ring %ld, underruns %lu, volume %d/16\n", (unsigned long)vcc_mv, cart_power ? "running" : "off",
            (unsigned long)starts, buttons, (unsigned long)writes, (unsigned long)acks,
            (long)(ring_w - ring_r), (unsigned long)underruns, gain16);
+    printf("boot logo: shown %lu times, withdrawn for another reader (Pocket) %lu times (last: at %04lx, %lu us after "
+           "the start)\n", (unsigned long)logo_shown, (unsigned long)logo_withdrawn, (unsigned long)logo_wd_addr,
+           (unsigned long)logo_wd_us);
     emu_us_max = 0;
 }
 
 static void help(void) {
-    printf("mGB cart emulator: s status, +/- volume, r reset the game, R reset the Game Boy, l last crash, h help\n");
+    printf("mGB cart emulator: s status, +/- volume, r reset the game, R reset the Game Boy, t bus trace after the last start, l last crash, "
+           "h help\n");
 }
 
 // ---------------------------------------------------------------- main
@@ -512,6 +539,31 @@ static void pins_init(void) {
     gpio_set_dir(PIN_RSTHOLD, GPIO_OUT);
     gpio_init(PIN_LED);
     gpio_set_dir(PIN_LED, GPIO_OUT);
+}
+
+// Right after a start, until LOGO_MS: watch the address bus for a reader other than a boot ROM (see cart_start)
+static void __not_in_flash_func(logo_watch)(void) {
+    logo_shown++;
+    trace_n = 0;
+    uint32_t prev = 0xffffffff;
+    while (logo_state == LOGO_WATCH) {
+        uint32_t now = time_us_32();
+        if (now - logo_t0 >= LOGO_MS * 1000u) break;
+        uint32_t off = dma_hw->ch[dma_b].read_addr - (uintptr_t)gb_mem;
+        if (off == prev) continue;
+        if (off < 0x8000 && trace_n < TRACE_N) { trace_off[trace_n] = (uint16_t)off; trace_us[trace_n++] = now - logo_t0; }
+        if (off >= 0x150 && off < 0x8000) {   // ROM past the header: not a boot ROM
+            memcpy(gb_mem + LOGO_ADDR, display_rom + LOGO_ADDR, sizeof boot_logo);
+            logo_shown--;
+            logo_withdrawn++;
+            logo_wd_addr = off;
+            logo_wd_us = now - logo_t0;
+            break;
+        }
+        prev = off;
+    }
+    memcpy(gb_mem + LOGO_ADDR, display_rom + LOGO_ADDR, sizeof boot_logo);   // the real logo for the check
+    logo_state = LOGO_IDLE;
 }
 
 int main(void) {
@@ -544,6 +596,7 @@ int main(void) {
     uint32_t banner_at = 0;
     while (true) {
         watchdog_update();
+        if (logo_state == LOGO_WATCH) logo_watch();   // blocks until LOGO_MS after the start
         if (want_reset) {
             want_reset = false;
             gb_reset(&gb);
@@ -587,6 +640,12 @@ int main(void) {
             if (cart_power) { cart_stop(); sleep_ms(200); cart_start(); printf("Game Boy reset\n"); }
             break;
         case 'l': diag_print(); break;
+        case 't':
+            printf("address bus after the last start (ROM area, address@us), %lu changes:\n", (unsigned long)trace_n);
+            for (uint32_t i = 0; i < trace_n; i++)
+                printf("%04x@%lu%s", trace_off[i], (unsigned long)trace_us[i], i % 8 == 7 ? "\n" : "  ");
+            printf("\n");
+            break;
         case 'h': case '?': help(); break;
         default: break;
         }

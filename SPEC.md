@@ -265,6 +265,7 @@ Results on the first hand-assembled board, 2026-12-09. Firmware: `firmware/bring
 
 **Emulator (side project, `firmware/emu`)**
 - A Game Boy game runs in an emulator on the RP2350 (Peanut-GB + minigb_apu as a submodule) and the real Game Boy draws it natively at 60 fps: after each emulated frame the cart writes a Game Boy program into cart memory (changed VRAM bytes within a VBlank cycle budget, OAM DMA from `3E00`, line-0 registers, and a STAT handler for each line where a register changed mid-frame). The display ROM runs program n in VBlank and acknowledges it (`3000` = n); the cart then emulates frame n + 1, so the emulator runs in lockstep with the real Game Boy. LCD-off frames (loading) are copied whole with the real LCD off. Verified with Super Mario Land on the Analogue Pocket: full speed, status bar via a line handler, sound on VIN.
+- Custom boot logo: the cart serves its own logo for the boot ROM's first read and the real one before the check (~700 ms). The Analogue Pocket reads `7F08`, `7F09`, `7F03`, `7FFF` and then the logo ~31 ms after power-on and rejects a wrong one; the cart watches the address bus and restores the real logo on any ROM read past the header.
 
 **Not done yet**
 - CGB/AGB double speed (TST-2), save RAM to flash (FW-S2), mass storage / ROM upload (FW-U2), MBC3/MBC5, VIN audio on hardware (TST-9).
