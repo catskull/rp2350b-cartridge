@@ -1,3 +1,6 @@
 [submodule "firmware/doom/rp2040-doom"]
 	path = firmware/doom/rp2040-doom
 	url = https://github.com/kilograham/rp2040-doom.git
+[submodule "firmware/emu/Peanut-GB"]
+	path = firmware/emu/Peanut-GB
+	url = https://github.com/deltabeard/Peanut-GB

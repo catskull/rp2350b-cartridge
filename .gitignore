@@ -12,3 +12,5 @@ _autosave-*
 firmware/*/build/
 firmware/doom/gbrom/build/
 firmware/gamepad/gbrom/build/
+firmware/emu/roms/
+firmware/emu/gbrom/build/

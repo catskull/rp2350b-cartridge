@@ -263,5 +263,8 @@ Results on the first hand-assembled board, 2026-12-09. Firmware: `firmware/bring
 - The Game Boy as a USB controller and speaker: a composite device with a UAC2 48 kHz speaker played on VIN (the bring-up USB audio path), a game controller speaking the wired Switch Pro Controller protocol (its VID/PID and report descriptor, since Apple's GameController framework ignores generic HID gamepads), and the CDC console. Verified on macOS (GameController: "Switch Pro Controller", all buttons) and iOS.
 - Same PIO + DMA read engine and write-capture state machine. The ROM writes the joypad to `2000` on every change and shows a 20 x 18 text screen the cart keeps at `3C00` (a third copied per VBlank). Mapping: A, B, D-pad as themselves, Select = X, Start = Y.
 
+**Emulator (side project, `firmware/emu`)**
+- A Game Boy game runs in an emulator on the RP2350 (Peanut-GB + minigb_apu as a submodule) and the real Game Boy draws it natively at 60 fps: after each emulated frame the cart writes a Game Boy program into cart memory (changed VRAM bytes within a VBlank cycle budget, OAM DMA from `3E00`, line-0 registers, and a STAT handler for each line where a register changed mid-frame). The display ROM runs program n in VBlank and acknowledges it (`3000` = n); the cart then emulates frame n + 1, so the emulator runs in lockstep with the real Game Boy. LCD-off frames (loading) are copied whole with the real LCD off. Verified with Super Mario Land on the Analogue Pocket: full speed, status bar via a line handler, sound on VIN.
+
 **Not done yet**
 - CGB/AGB double speed (TST-2), save RAM to flash (FW-S2), mass storage / ROM upload (FW-U2), MBC3/MBC5, VIN audio on hardware (TST-9).
