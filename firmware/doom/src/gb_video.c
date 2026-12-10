@@ -723,6 +723,7 @@ void __no_inline_not_in_flash_func(new_frame_stuff)() {
 //   menu   x 40-279 -> 160 (1.5:1 instead of 2:1) so menu text is a third larger, all 200 lines
 //   full   320x200 -> 160x144 (title, intermission, finale, wipes)
 // Buffer: 360 tiles (16 bytes, 2bpp, color index = brightness 0-3), then the 18 x 32 attribute map.
+// DMG: 160x72 grayscale (the ROM shows every line twice), 180 tiles, level view 60 lines + a 12-line HUD.
 
 #include "doom/doomstat.h"
 #include "doom/d_items.h"
@@ -880,7 +881,7 @@ static void hud_text(int x, int y, const char *s, uint8_t level) {
     }
 }
 
-static void hud_number(int cx, int y, int v) {   // 2x-size digits centered on cx, with a dark drop shadow
+static void hud_number(int cx, int y, int v, int vs) {   // 2x-wide digits (vs: 1x / 2x tall), dark drop shadow
     char b[4];
     if (v < 0) v = 0;
     if (v > 999) v = 999;
@@ -892,9 +893,9 @@ static void hud_number(int cx, int y, int v) {   // 2x-size digits centered on c
         uint8_t level = pass ? 3 : 1;
         for (int i = 0; i < n; i++) {
             const uint8_t *d = digit4x7[(int)b[n - 1 - i]];
-            for (int r = 0; r < 14; r++)
+            for (int r = 0; r < 7 * vs; r++)
                 for (int c = 0; c < 8; c++)
-                    if (d[r >> 1] & (8 >> (c >> 1))) {
+                    if (d[r / vs] & (8 >> (c >> 1))) {
                         int xx = x0 + i * 9 + c + off, yy = y + r + off;
                         if (xx < 160 && yy < 24) hud[yy][xx] = level;
                     }
@@ -909,10 +910,10 @@ static void hud_draw(uint8_t *buf, uint8_t bank_attr) {
     hud_text(6, 0, "HEALTH", 2);
     hud_text(48 + 12, 0, "AMMO", 2);
     hud_text(96 + 9, 0, "ARMOR", 2);
-    hud_number(24, 9, pl->health);
+    hud_number(24, 9, pl->health, 2);
     int am = weaponinfo[pl->readyweapon].ammo;
-    if (am != am_noammo) hud_number(72, 9, pl->ammo[am]);
-    hud_number(120, 9, pl->armorpoints);
+    if (am != am_noammo) hud_number(72, 9, pl->ammo[am], 2);
+    hud_number(120, 9, pl->armorpoints, 2);
     for (int r = 0; r < 3; r++) for (int tx = 0; tx < 18; tx++) if (r) hud_ramp[r][tx] = R_RED;
     static const uint8_t key_ramp[3] = {R_BLUE, R_ORANGE, R_RED};
     for (int k = 0; k < 3; k++) {             // blue / yellow / red: card or skull key
@@ -935,7 +936,49 @@ static void hud_draw(uint8_t *buf, uint8_t bank_attr) {
         }
 }
 
-void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr) {
+// ---- DMG (line doubled by the ROM): 160x72 grayscale, 180 tiles, no attribute map
+static void __not_in_flash_func(pack_gray_line)(uint8_t *buf, int gy, const uint8_t *rgb) {
+    uint8_t *row = tile_at(buf, gy >> 3, 0) + (gy & 7) * 2;
+    const uint8_t *bay = gb_bayer[gy & 3];
+    for (int tx = 0; tx < 20; tx++) {
+        uint lo = 0, hi = 0;
+        for (int i = 0; i < 8; i++, rgb += 3) {
+            uint level = (LUMA(rgb[0], rgb[1], rgb[2]) * 3 + (bay[i & 3] * 2 + 1) * 8) >> 8;
+            if (level > 3) level = 3;
+            lo = (lo << 1) | (level & 1);
+            hi = (hi << 1) | (level >> 1);
+        }
+        row[tx * 16] = (uint8_t)lo;
+        row[tx * 16 + 1] = (uint8_t)hi;
+    }
+}
+
+static void hud_draw_dmg(uint8_t *buf) {        // 160x12 at lines 60-71: numbers only (labels don't fit)
+    const player_t *pl = &players[consoleplayer];
+    memset(hud, 0, 12 * 160);
+    hud_number(24, 2, pl->health, 1);
+    int am = weaponinfo[pl->readyweapon].ammo;
+    if (am != am_noammo) hud_number(72, 2, pl->ammo[am], 1);
+    hud_number(120, 2, pl->armorpoints, 1);
+    for (int k = 0; k < 3; k++) {               // blue / yellow / red, top to bottom (no color here)
+        if (!pl->cards[k] && !pl->cards[k + 3]) continue;
+        for (int y = 0; y < 3; y++)
+            for (int x = 146; x < 158; x++) hud[k * 4 + y][x] = y == 1 && x > 147 && x < 156 ? 2 : 3;
+    }
+    for (int y = 0; y < 12; y++) {
+        int gy = 60 + y;
+        uint8_t *row = tile_at(buf, gy >> 3, 0) + (gy & 7) * 2;
+        for (int tx = 0; tx < 20; tx++) {
+            const uint8_t *px = &hud[y][tx * 8];
+            uint lo = 0, hi = 0;
+            for (int i = 0; i < 8; i++) { lo = (lo << 1) | (px[i] & 1); hi = (hi << 1) | (px[i] >> 1); }
+            row[tx * 16] = (uint8_t)lo;
+            row[tx * 16 + 1] = (uint8_t)hi;
+        }
+    }
+}
+
+void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr, bool dmg) {
     if (!tables_ready) gb_tables_init();
     if (!initialized) {
         memset(buf, 0, GB_BUFFER_BYTES);
@@ -950,7 +993,7 @@ void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr) {
     if (display_video_type != VIDEO_TYPE_SAVING) {   // saving: flash is busy, keep the last frame
         int mode = menuactive ? MODE_MENU : display_video_type == VIDEO_TYPE_DOUBLE ? MODE_LEVEL : MODE_FULL;
         int src_lines = mode == MODE_LEVEL ? MAIN_VIEWHEIGHT : SCREENHEIGHT;
-        int out_lines = mode == MODE_LEVEL ? 120 : 144;
+        int out_lines = dmg ? (mode == MODE_LEVEL ? 60 : 72) : (mode == MODE_LEVEL ? 120 : 144);
         uint wline = mode == MODE_MENU ? 3 : 2;
         uint32_t *data = gb_line + 2;
         uint16_t *line = (uint16_t *)data;
@@ -994,10 +1037,14 @@ void __not_in_flash_func(gb_render_frame)(uint8_t *buf, uint8_t bank_attr) {
             if ((scanline + 1) * out_lines / src_lines != gy || scanline == src_lines - 1) {
                 emit_line(gy & 7, wsum);
                 wsum = 0;
-                if ((gy & 7) == 7) pack_tile_row(buf, gy >> 3, bank_attr);
+                if (dmg) pack_gray_line(buf, gy, rows[gy & 7][0]);
+                else if ((gy & 7) == 7) pack_tile_row(buf, gy >> 3, bank_attr);
             }
         }
-        if (mode == MODE_LEVEL) hud_draw(buf, bank_attr);
+        if (mode == MODE_LEVEL) {
+            if (dmg) hud_draw_dmg(buf);
+            else hud_draw(buf, bank_attr);
+        }
     }
 #if USE_INTERP
     if (interp_updated && need_save) {

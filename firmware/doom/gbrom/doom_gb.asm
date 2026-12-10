@@ -1,4 +1,5 @@
-; Doom display ROM for the mGB cart (CGB / Analogue Pocket).
+; Doom display ROM for the mGB cart: color on a CGB / Analogue Pocket in GBC mode, a line-doubled grayscale
+; fallback on the DMG (see the DMG section at the end).
 ;
 ; The cart (RP2350) runs Doom and turns each frame into 160x144 2bpp Game Boy tiles. This ROM pulls the frames in
 ; over the cart bus with HBlank DMA and shows them, and sends the buttons back to the cart.
@@ -68,15 +69,15 @@ hN:     ds 1                               ; frame being requested / copied
 hVbl:   ds 1                               ; set by every VBlank
 hJoy:   ds 1                               ; buttons last sent
 hJoyAge: ds 1                              ; frames since they were last sent
+hCopying: ds 1                             ; DMG: a frame copy is in progress (or done, waiting to show)
+hInVbl: ds 1                               ; DMG: this VBlank's once-only work is done
 
 SECTION "Main", ROM0[$0150]
-
-INCLUDE "font.inc"
 
 Start:
     di
     ld sp, $FFFE
-    cp $11                                 ; A = $11 on a CGB (and the Pocket in GBC mode)
+    cp $11                                 ; A = $11 on a CGB (and the Pocket in GBC mode); else the DMG path
     jp nz, NoColor
 
     call LcdOff
@@ -368,48 +369,216 @@ Fill:
     ret
 
 ; ---------------------------------------------------------------- DMG
+; No HDMA, VRAM banks or palettes, so: 160x72 grayscale frames (180 tiles, 2880 bytes), each line shown twice by
+; moving SCY in every HBlank (bg line = LY / 2), copied by the CPU with the stack pointer aimed at the cart (pop
+; reads 2 bytes in 3 cycles): 10 bytes in each HBlank + mode 2 window, and bursts through VBlank. Double
+; buffered: frame A = tiles $8000-$8B3F (LCDC.4 = 1, map $9800), frame B = $8CC0-$97FF (LCDC.4 = 0, map $9C00).
+; Frame n goes to A if n is even, B if odd. Interrupts stay off; everything is polled and inline (SP is busy).
+
+DEF LCDC_A EQU %10010001                   ; tiles $8000, map $9800
+DEF LCDC_B EQU %10001001                   ; tiles $8800 (signed), map $9C00
+DEF CART_REQ_DMG EQU $3100
+
+MACRO BURST5                               ; 5 x (pop + 2 writes) = 10 bytes, 45 cycles
+    REPT 5
+    pop de
+    ld a, e
+    ld [hli], a
+    ld a, d
+    ld [hli], a
+    ENDR
+ENDM
+
 NoColor:
     xor a
     ldh [rIE], a
-    ldh [rNR52], a
     call LcdOff
-    ld hl, $8000
-    ld de, Font
-    ld bc, FontEnd - Font
-.font:
-    ld a, [de]
-    inc de
-    ld [hli], a
-    ld [hli], a
-    dec bc
-    ld a, b
-    or c
-    jr nz, .font
-    ld hl, $9800
-    ld bc, $0400
+    ld hl, $8000                           ; clear tiles and both maps
+    ld bc, $2000
     xor a
     call Fill
-    ld hl, $9800 + 7 * 32 + 8
-    ld de, sDoom
-    call PutStr
-    ld hl, $9800 + 9 * 32 + 2
-    ld de, sNeeds
-    call PutStr
-    ld a, %11100100
-    ldh [rBGP], a
-    ld a, %10010001
-    ldh [rLCDC], a
-.stop:
-    halt
-    jr .stop
-
-PutStr:
-    ld a, [de]
-    cp $FF
-    ret z
+    ld hl, $9800                           ; map A: rows 0-8 = tiles 0-179
+    ld c, 0
+    ld d, 9
+.rowa:
+    ld b, 20
+.cola:
+    ld a, c
     ld [hli], a
-    inc de
-    jr PutStr
+    inc c
+    dec b
+    jr nz, .cola
+    ld a, l
+    add 12
+    ld l, a
+    jr nc, .nca
+    inc h
+.nca:
+    dec d
+    jr nz, .rowa
+    ld hl, $9C00                           ; map B: tile t at $8CC0 + 16t = index 204 + t (t < 52), t - 52 after
+    ld c, 204
+    ld d, 9
+.rowb:
+    ld b, 20
+.colb:
+    ld a, c
+    ld [hli], a
+    inc c                                  ; 255 -> 0 at t = 52
+    dec b
+    jr nz, .colb
+    ld a, l
+    add 12
+    ld l, a
+    jr nc, .ncb
+    inc h
+.ncb:
+    dec d
+    jr nz, .rowb
 
-sDoom:  db "DOOM", $FF
-sNeeds: db "NEEDS A GB COLOR", $FF
+    ld a, %00011011                        ; color index = brightness: 0 black .. 3 white
+    ldh [rBGP], a
+    ld a, $80
+    ldh [rNR52], a
+    xor a
+    ldh [rNR51], a
+    ld a, $FF
+    ldh [rNR50], a
+    xor a
+    ldh [rSCX], a
+    ldh [rSCY], a
+    ldh [hJoy], a
+    ldh [hCopying], a
+    ldh [hInVbl], a
+    ld [CART_JOY], a
+    ld a, 1                                ; ask for frame 1
+    ldh [hN], a
+    ld [CART_REQ_DMG], a
+    ld bc, 0                               ; bc = bursts left in the current copy
+    ld a, LCDC_A
+    ldh [rLCDC], a
+
+DmgLoop:
+.w3:                                       ; wait for mode 3 (or VBlank)
+    ldh a, [rSTAT]
+    and 3
+    cp 3
+    jr z, .w0
+    cp 1
+    jr nz, .w3
+    jp DmgVblank
+.w0:                                       ; HBlank of line L: SCY for line L + 1 = -((L + 2) / 2)
+    ldh a, [rSTAT]
+    and 3
+    jr nz, .w0
+    ldh a, [rLY]
+    add 2
+    srl a
+    cpl
+    inc a
+    ldh [rSCY], a
+    ld a, b                                ; the last write lands ~68 cycles after HBlank starts, inside the
+    or c                                   ; ~71 cycles before the next line's mode 3
+    jr z, .idle
+    BURST5
+    dec bc
+.idle:
+    xor a
+    ldh [hInVbl], a
+    jp DmgLoop
+
+DmgVblank:
+    ldh a, [hInVbl]                        ; once per VBlank
+    and a
+    jp nz, .copy
+    inc a
+    ldh [hInVbl], a
+    xor a
+    ldh [rSCY], a
+    ldh a, [hCopying]                      ; a finished copy: show it
+    and a
+    jr z, .joy
+    ld a, b
+    or c
+    jr nz, .joy
+    ldh a, [hLcdc]
+    ldh [rLCDC], a
+    xor a
+    ldh [hCopying], a
+.joy:
+    ld a, $20
+    ldh [rP1], a
+    ldh a, [rP1]
+    ldh a, [rP1]
+    cpl
+    and $0F
+    swap a
+    ld d, a
+    ld a, $10
+    ldh [rP1], a
+    ldh a, [rP1]
+    ldh a, [rP1]
+    ldh a, [rP1]
+    ldh a, [rP1]
+    cpl
+    and $0F
+    or d
+    ld d, a
+    ld a, $30
+    ldh [rP1], a
+    ldh a, [hJoy]
+    cp d
+    jr z, .start
+    ld a, d
+    ldh [hJoy], a
+    ld [CART_JOY], a
+.start:                                    ; idle and the cart has frame n: start copying it
+    ldh a, [hCopying]
+    and a
+    jr nz, .copy
+    ld a, [CART_READY]
+    ld d, a
+    ldh a, [hN]
+    cp d
+    jr nz, .copy
+    and 1
+    ld d, a
+    ld a, LCDC_A
+    jr z, .la
+    ld a, LCDC_B
+.la:
+    ldh [hLcdc], a
+    ld a, d                                ; source: $4000 (even) / $6000 (odd)
+    swap a
+    add a
+    add $40
+    ld h, a
+    ld l, 0
+    ld sp, hl
+    ld hl, $8000
+    ld a, d
+    and a
+    jr z, .da
+    ld hl, $8CC0
+.da:
+    ld bc, 2880 / 10
+    ld a, 1
+    ldh [hCopying], a
+    ldh a, [hN]                            ; ask for the next one now: the cart renders it meanwhile
+    inc a
+    jr nz, .rq
+    ld a, 2
+.rq:
+    ldh [hN], a
+    ld [CART_REQ_DMG], a
+.copy:                                     ; bursts through VBlank (lines 144-152)
+    ldh a, [rLY]
+    sub 144
+    cp 9
+    jp nc, DmgLoop
+    ld a, b
+    or c
+    jp z, DmgLoop
+    BURST5
+    dec bc
+    jp .copy

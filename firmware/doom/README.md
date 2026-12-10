@@ -2,8 +2,10 @@
 
 Shareware Doom runs on the cart's RP2350 and uses the Game Boy as its screen, speaker and buttons. It's based on
 [rp2040-doom](https://github.com/kilograham/rp2040-doom) (GPL-2.0; submodule, with our changes in
-`patches/rp2040-doom-gameboy.patch`). It needs a Game Boy Color or an Analogue Pocket in GBC mode, with JP1 closed
-for VIN sound.
+`patches/rp2040-doom-gameboy.patch`). Close JP1 for VIN sound.
+
+- **Game Boy Color / Analogue Pocket in GBC mode:** 160x144 in color (8 palettes, one per tile), ~20 fps.
+- **DMG / Pocket in GB mode:** 160x72 grayscale with every line shown twice; the HUD shows numbers only.
 
 ## Build and flash
 
@@ -40,4 +42,6 @@ USB up for 2 s at every boot, so it can always be reflashed. To change rp2040-do
   scaled to 160 pixels wide, and turned into 360 tiles plus a CGB attribute map (one of 8 color ramps per tile).
   In a level, the cart draws its own HUD in place of Doom's status bar.
 - `gbrom/doom_gb.asm`: the Game Boy side. It requests frames, copies them with HBlank DMA into the VRAM bank
-  that isn't on screen, flips in VBlank, and sends the buttons.
+  that isn't on screen, flips in VBlank, and sends the buttons. On a DMG it requests half-height frames instead
+  and copies them with the CPU (stack pointer aimed at the cart, 10 bytes per HBlank plus VBlank bursts) into one of
+  two tile sets, while moving SCY every line so each background line shows twice.

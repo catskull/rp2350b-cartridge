@@ -2,9 +2,9 @@
 //
 // Bus: the bring-up firmware's PIO + DMA read engine (FW-B2) serves the Doom display ROM (gbrom/doom_gb.asm) at
 // 0000-3FFF and two frame buffers at 4000-7FFF from RAM; a fourth state machine captures writes, so neither core
-// watches the bus (Doom needs both). Writes: 2xxx = buttons, 3xxx = "render frame n into buffer n & 1". The
-// request is served on core 1 by the PIO interrupt: gb_render_frame() fills the buffer, then 3FF0 = n tells the
-// Game Boy it is ready.
+// watches the bus (Doom needs both). Writes: 2xxx = buttons, 3xxx = "render frame n into buffer n & 1" (31xx: a
+// DMG frame, 160x72 grayscale). The request is served on core 1 by the PIO interrupt: gb_render_frame() fills
+// the buffer, then 3FF0 = n tells the Game Boy it is ready.
 //
 // Audio: Doom's mixer output is played on the VIN pin (GPIO34, 8-bit PWM at ~1 MHz) at 49716 Hz, paced by the
 // wrap interrupt of an unused PWM slice, with TPDF dither and first-order noise shaping (as the USB audio path).
@@ -268,16 +268,17 @@ static void __not_in_flash_func(wr_irq)(void) {
         return;
     }
     int req = -1;
+    bool dmg = false;
     while (!(BUS_PIO_ADDR->fstat & (1u << (PIO_FSTAT_RXEMPTY_LSB + SM_WR)))) {
         uint32_t w = BUS_PIO_ADDR->rxf[SM_WR];
         uint32_t a = w & 0xf000, d = (w >> 16) & 0xff;
         writes++;
         if (a == 0x2000) buttons = (uint8_t)d;
-        else if (a == 0x3000) req = (int)d;
+        else if (a == 0x3000) { req = (int)d; dmg = w & 0x100; }   // 31xx: DMG (line-doubled grayscale) frame
     }
     if (req >= 0) {
         uint32_t t0 = time_us_32();
-        gb_render_frame(gb_mem + 0x4000 + (req & 1) * 0x2000, (uint8_t)((req & 1) << 3));   // frame n -> VRAM bank n & 1
+        gb_render_frame(gb_mem + 0x4000 + (req & 1) * 0x2000, (uint8_t)((req & 1) << 3), dmg);   // frame n -> VRAM bank n & 1
         render_us = time_us_32() - t0;
         __dmb();
         gb_mem[READY_ADDR] = (uint8_t)req;

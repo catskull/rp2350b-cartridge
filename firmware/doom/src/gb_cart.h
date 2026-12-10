@@ -18,7 +18,7 @@ extern const uint8_t gb_gamma[256];          // per color channel: lifts Doom's 
 void gb_cart_early_init(void);               // first thing in main(): bus released, Game Boy held in reset
 void gb_cart_init(void);                     // after the clock is set: bus engine, power watch, audio pacing
 void gb_cart_core1_init(void);               // on core 1: frame request / button interrupt
-void gb_render_frame(uint8_t *buf, uint8_t bank_attr);   // gb_video.c: the current Doom frame, see there
+void gb_render_frame(uint8_t *buf, uint8_t bank_attr, bool dmg);   // gb_video.c: the current Doom frame, see there
 void gb_palette_bytes(uint8_t out[64]);      // gb_video.c: the 8 CGB palettes
 uint8_t gb_cart_buttons(void);               // 1 = pressed: 0 A, 1 B, 2 Select, 3 Start, 4 R, 5 L, 6 U, 7 D
 void gb_cart_poll(void);                     // from the game loop: console commands
