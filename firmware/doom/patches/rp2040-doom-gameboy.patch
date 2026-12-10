@@ -1,0 +1,399 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index a7529243..a0dd6dac 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -499,10 +499,6 @@ function(add_doom_tiny SUFFIX RENDER_LIB)
+         NO_RDRAW=1
+ 
+         #NO_DRAW_MENU=1
+-        # SDK minimilization
+-        PICO_TIME_DEFAULT_ALARM_POOL_DISABLED=1
+-        PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=1
+-        PICO_DISABLE_SHARED_IRQ_HANDLERS=1
+         PICO_USE_OPTIMISTIC_SBRK=1
+ 
+         # MUSIC
+@@ -511,10 +507,6 @@ function(add_doom_tiny SUFFIX RENDER_LIB)
+ 
+         NO_USE_NET=1 # standard networking
+         USE_PICO_NET=1
+-        # for vgaboard
+-        PICO_DEFAULT_I2C=1
+-        PICO_DEFAULT_I2C_SDA_PIN=18
+-        PICO_DEFAULT_I2C_SCL_PIN=19
+ 
+         #NO_USE_LOAD=1
+         #NO_USE_SAVE=1
+@@ -577,6 +569,21 @@ function(add_doom_tiny SUFFIX RENDER_LIB)
+                 )
+         #target_link_libraries(doom_tiny${SUFFIX} PRIVATE hardware_flash)
+     endif()
++    if (DOOM_GB_DIR)
++        # USB serial console (and the 1200 baud reset to BOOTSEL) needs the alarm pool and shared IRQs
++        target_compile_definitions(doom_tiny${SUFFIX} PRIVATE NO_USE_UART=1)
++    else()
++        target_compile_definitions(doom_tiny${SUFFIX} PRIVATE
++            # SDK minimilization
++            PICO_TIME_DEFAULT_ALARM_POOL_DISABLED=1
++            PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=1
++            PICO_DISABLE_SHARED_IRQ_HANDLERS=1
++            # for vgaboard
++            PICO_DEFAULT_I2C=1
++            PICO_DEFAULT_I2C_SDA_PIN=18
++            PICO_DEFAULT_I2C_SCL_PIN=19
++        )
++    endif()
+     if (FORCE_DEBUG)
+         target_compile_options(doom_tiny${SUFFIX} PRIVATE -g)
+     endif()
+@@ -626,7 +633,21 @@ else()
+     )
+ endif()
+ 
+-if (PICO_SDK)
++if (PICO_SDK AND DOOM_GB_DIR)
++    # mGB cart (Game Boy display): shareware DOOM1 as WHX, linked into the firmware
++    add_doom_tiny(_gb render_newhope)
++    target_link_libraries(doom_tiny_gb PRIVATE tiny_settings_gb pico_stdio_usb)
++    add_library(tiny_settings_gb INTERFACE)
++    target_compile_definitions(tiny_settings_gb INTERFACE
++            WHD_SUPER_TINY=1
++            DEMO1_ONLY=1
++            NO_USE_FINALE_CAST=1
++            NO_USE_FINALE_BUNNY=1
++            TINY_WAD_ADDR=doom_whx
++    )
++    pico_enable_stdio_usb(doom_tiny_gb 1)
++    pico_enable_stdio_uart(doom_tiny_gb 0)
++elseif (PICO_SDK)
+     add_doom_tiny("" render_newhope)
+     add_library(tiny_settings INTERFACE)
+     target_compile_definitions(tiny_settings INTERFACE
+diff --git a/src/i_main.c b/src/i_main.c
+index 13fe30a5..8aee3366 100644
+--- a/src/i_main.c
++++ b/src/i_main.c
+@@ -40,6 +40,9 @@
+ #include "doomtype.h"
+ #include "i_system.h"
+ #include "m_argv.h"
++#if DOOM_GB
++#include "gb_cart.h"
++#endif
+ #if PICO_RP2350
+ #include "hardware/structs/qmi.h"
+ #endif
+@@ -51,7 +54,7 @@
+ 
+ void D_DoomMain (void);
+ 
+-#if PICO_ON_DEVICE
++#if PICO_ON_DEVICE && !DOOM_GB
+ #include "pico/binary_info.h"
+ bi_decl(bi_3pins_with_names(PICO_AUDIO_I2S_DATA_PIN, "I2S DIN", PICO_AUDIO_I2S_CLOCK_PIN_BASE, "I2S BCK", PICO_AUDIO_I2S_CLOCK_PIN_BASE+1, "I2S LRCK"));
+ #endif
+@@ -63,7 +66,18 @@ int main(int argc, char **argv)
+     myargc = argc;
+     myargv = argv;
+ #endif
+-#if PICO_ON_DEVICE
++#if DOOM_GB
++    gb_cart_early_init();
++#endif
++#if PICO_ON_DEVICE && DOOM_GB
++    // mGB cart: the clock the bring-up firmware runs (and the bus engine was verified) at, default flash timing
++    vreg_set_voltage(VREG_VOLTAGE_1_15);
++    busy_wait_us(2000);
++    set_sys_clock_khz(200000, true);
++    gb_stage(2);
++    gb_cart_init();
++    gb_stage(3);
++#elif PICO_ON_DEVICE
+ #if PICO_RP2350
+     uint clkdiv = 3;
+     uint rxdelay = 2;
+@@ -88,9 +102,12 @@ int main(int argc, char **argv)
+     gpio_put(PICO_SMPS_MODE_PIN, 1);
+ #endif
+ #endif
+-#if LIB_PICO_STDIO
++#if LIB_PICO_STDIO && !DOOM_GB
+     stdio_init_all();
+ #endif
++#if DOOM_GB
++    gb_stage(4);
++#endif
+ #if PICO_BUILD
+     I_Init();
+ #endif
+diff --git a/src/pico/CMakeLists.txt b/src/pico/CMakeLists.txt
+index 4c470b0f..d5406c61 100644
+--- a/src/pico/CMakeLists.txt
++++ b/src/pico/CMakeLists.txt
+@@ -3,13 +3,32 @@ target_sources(common_pico INTERFACE
+         ${CMAKE_CURRENT_LIST_DIR}/i_glob.c
+         ${CMAKE_CURRENT_LIST_DIR}/i_input.c
+         ${CMAKE_CURRENT_LIST_DIR}/i_system.c
+-        ${CMAKE_CURRENT_LIST_DIR}/piconet.c
+         ${CMAKE_CURRENT_LIST_DIR}/i_timer.c
+-        ${CMAKE_CURRENT_LIST_DIR}/i_video.c
++        ${CMAKE_CURRENT_LIST_DIR}/piconet.c
+         ${CMAKE_CURRENT_LIST_DIR}/stubs.c
+ 
+         ${CMAKE_CURRENT_LIST_DIR}/i_picosound.c
+ )
++if (DOOM_GB_DIR)
++    # mGB cart: Game Boy screen / buttons / VIN sound instead of VGA, I2S and I2C networking
++    set(GB_ROM_FILE ${DOOM_GB_DIR}/gbrom/build/doom_gb.gb)
++    set(WHX_FILE ${CMAKE_CURRENT_LIST_DIR}/../../doom1.whx)
++    configure_file(${DOOM_GB_DIR}/src/gbrom.S.in ${CMAKE_BINARY_DIR}/gbrom.S @ONLY)
++    set_source_files_properties(${CMAKE_BINARY_DIR}/gbrom.S DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/.. PROPERTIES OBJECT_DEPENDS "${GB_ROM_FILE};${WHX_FILE}")
++    target_sources(common_pico INTERFACE
++            ${DOOM_GB_DIR}/src/gb_video.c
++            ${DOOM_GB_DIR}/src/gb_cart.c
++            ${CMAKE_BINARY_DIR}/gbrom.S
++    )
++    target_include_directories(common_pico BEFORE INTERFACE ${DOOM_GB_DIR}/src)   # its tusb_config.h first
++    target_compile_definitions(common_pico INTERFACE DOOM_GB=1)
++    target_link_libraries(common_pico INTERFACE pico_audio hardware_pio hardware_dma hardware_pwm hardware_adc)
++    pico_generate_pio_header(common_pico ${DOOM_GB_DIR}/src/gbbus.pio)
++else()
++    target_sources(common_pico INTERFACE
++            ${CMAKE_CURRENT_LIST_DIR}/i_video.c
++    )
++endif()
+ if (PICO_ON_DEVICE)
+     target_sources(common_pico INTERFACE
+             ${CMAKE_CURRENT_LIST_DIR}/blit.S
+@@ -34,12 +53,15 @@ target_compile_definitions(common_pico INTERFACE
+         NO_USE_MOUSE=1
+         PICO_AUDIO_I2S_PIO=1
+         PICO_AUDIO_I2S_DMA_IRQ=1
+-        PICO_USE_SW_SPIN_LOCKS=0
++        $<$<NOT:$<BOOL:${DOOM_GB_DIR}>>:PICO_USE_SW_SPIN_LOCKS=0>   # RP2350-E2: pico_audio wants SW locks
+         PICO_USE_STACK_GUARDS=0 # todo we can actually use these sensibly, but right now we do overflow!
+ )
+ 
+-pico_generate_pio_header(common_pico ${CMAKE_CURRENT_LIST_DIR}/video_doom.pio)
+-target_link_libraries(common_pico INTERFACE pico_stdlib pico_multicore pico_scanvideo_dpi)
++if (NOT DOOM_GB_DIR)
++    pico_generate_pio_header(common_pico ${CMAKE_CURRENT_LIST_DIR}/video_doom.pio)
++    target_link_libraries(common_pico INTERFACE pico_scanvideo_dpi)
++endif()
++target_link_libraries(common_pico INTERFACE pico_stdlib pico_multicore)
+ 
+ add_library(pico_cd INTERFACE)
+ if (TARGET tinyusb_host)
+diff --git a/src/pico/i_input.c b/src/pico/i_input.c
+index 1ac1e1f1..3d795da6 100644
+--- a/src/pico/i_input.c
++++ b/src/pico/i_input.c
+@@ -24,6 +24,11 @@
+ #include <doom/s_sound.h>
+ #include "pico.h"
+ #include "doomkeys.h"
++#if DOOM_GB
++#include "gb_cart.h"
++#include "m_controls.h"
++#include "doom/doomstat.h"
++#endif
+ #include "doomtype.h"
+ #include "d_event.h"
+ #include "i_input.h"
+@@ -512,6 +517,9 @@ static void pico_quit(void) {
+ #endif
+ 
+ void I_InputInit(void) {
++#if DOOM_GB
++    key_nextweapon = ']';
++#endif
+ #if PICO_NO_HARDWARE
+     platform_key_down = pico_key_down;
+     platform_key_up = pico_key_up;
+@@ -529,7 +537,67 @@ void I_GetEvent() {
+     return I_GetEventTimeout(50);
+ }
+ 
++#if DOOM_GB
++// Game Boy buttons (sent by the cart's display ROM) as Doom keys:
++//   D-pad      move / turn (always run); menus: navigate
++//   A          fire; menus: select, and "yes" in a yes/no prompt
++//   B          use (doors, switches); menus: back, and "no"
++//   Start      menu
++//   Select     hold to strafe with left/right; Select + A next weapon, Select + B automap
++extern int messageToPrint;
++extern boolean messageNeedsInput;
++
++static void gb_post(int key, bool down) {
++    event_t ev;
++    ev.type = down ? ev_keydown : ev_keyup;
++    ev.data1 = key;
++    ev.data2 = down ? key : 0;
++    ev.data3 = down && key < 128 ? key : 0;
++    D_PostEvent(&ev);
++}
++
++static void gb_buttons(void) {
++    static uint8_t prev;
++    static int held_key[8];                  // the key each button sent when it went down
++    uint8_t now = gb_cart_buttons();
++    uint8_t changed = now ^ prev;
++    if (!changed) return;
++    bool select = now & 0x04;
++    bool menu = menuactive;
++    bool prompt = menu && messageToPrint && messageNeedsInput;
++    for (int b = 0; b < 8; b++) {
++        if (!(changed & (1u << b))) continue;
++        bool down = now & (1u << b);
++        if (!down) {
++            if (held_key[b]) gb_post(held_key[b], false);
++            held_key[b] = 0;
++            continue;
++        }
++        int key;
++        switch (b) {
++        case 0: key = select && !menu ? key_nextweapon : prompt ? key_menu_confirm : menu ? KEY_ENTER : key_fire; break;
++        case 1: key = select && !menu ? key_map_toggle : prompt ? KEY_ESCAPE : menu ? KEY_BACKSPACE : key_use; break;
++        case 2: key = key_strafe; break;
++        case 3: key = KEY_ESCAPE; break;
++        case 4: key = KEY_RIGHTARROW; break;
++        case 5: key = KEY_LEFTARROW; break;
++        case 6: key = KEY_UPARROW; break;
++        default: key = KEY_DOWNARROW; break;
++        }
++        if (b >= 4 && !menu) gb_post(key_speed, true);   // always run (key state is cleared on each level)
++        gb_post(key, true);
++        held_key[b] = key;
++    }
++    prev = now;
++}
++#endif
++
+ void I_GetEventTimeout(int key_timeout) {
++#if DOOM_GB
++    gb_stage(6);
++    gb_watchdog();
++    gb_buttons();
++#endif
+ #if PICO_ON_DEVICE && !NO_USE_UART
+     if (uart_is_readable(uart_default)) {
+         char c = uart_getc(uart_default);
+diff --git a/src/pico/i_picosound.c b/src/pico/i_picosound.c
+index 5b00701b..d49a67a5 100644
+--- a/src/pico/i_picosound.c
++++ b/src/pico/i_picosound.c
+@@ -32,7 +32,12 @@
+ 
+ #include "doomtype.h"
+ #include "i_picosound.h"
++#if DOOM_GB
++#include "pico/audio.h"
++#include "gb_cart.h"
++#else
+ #include "pico/audio_i2s.h"
++#endif
+ #include "pico/binary_info.h"
+ #include "hardware/gpio.h"
+ 
+@@ -329,13 +334,22 @@ static boolean I_Pico_SoundIsPlaying(int channel)
+ 
+ static void I_Pico_UpdateSound(void)
+ {
++#if DOOM_GB
++    gb_watchdog();                           // also runs while the renderer waits for the Game Boy
++#endif
+     if (!sound_initialized) return;
+ 
+     // todo note this is called from D_Main around the game loop, which is fast enough now but may not be.
+     //  we can either poll more frequently, or use IRQ but then we have to be careful with threading (both OPL and channels)
+     // todo hopefully at least we can run the AI fast enough.
+-    audio_buffer_t *buffer = take_audio_buffer(producer_pool, false);
++    audio_buffer_t *buffer;
++#if DOOM_GB
++    // fill every free buffer: the game loop runs slower than the 20 ms a buffer lasts when frames are slow
++    while ((buffer = take_audio_buffer(producer_pool, false)) != NULL) {
++#else
++    buffer = take_audio_buffer(producer_pool, false);
+     if (buffer) {
++#endif
+         if (music_generator) {
+             // todo think about volume; this already has a (<< 3) in it
+             music_generator(buffer);
+@@ -421,6 +435,10 @@ static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
+     use_sfx_prefix = _use_sfx_prefix;
+ 
+     // todo this will likely need adjustment - maybe with IRQs/double buffer & pull from audio we can make it quite small
++#if DOOM_GB
++    producer_pool = audio_new_producer_pool(&producer_format, 6, 512);   // ~60 ms
++    gb_audio_init(producer_pool);
++#else
+     producer_pool = audio_new_producer_pool(&producer_format, 2, 1024); // todo correct size
+ 
+     struct audio_i2s_config config = {
+@@ -446,6 +464,7 @@ static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
+     bool ok = audio_i2s_connect_extra(producer_pool, false, 0, 0, NULL);
+     assert(ok);
+     audio_i2s_set_enabled(true);
++#endif
+ 
+     sound_initialized = true;
+     return true;
+diff --git a/src/pico/picoflash.c b/src/pico/picoflash.c
+index 42edff7d..186c4c9e 100644
+--- a/src/pico/picoflash.c
++++ b/src/pico/picoflash.c
+@@ -8,6 +8,9 @@
+ 
+ #include "picoflash.h"
+ #include "pico/bootrom.h"
++#if DOOM_GB
++#include "gb_cart.h"
++#endif
+ 
+ #define FLASH_BLOCK_ERASE_CMD 0xd8
+ 
+@@ -47,6 +50,9 @@ void __no_inline_not_in_flash_func(picoflash_sector_program)(uint32_t flash_offs
+     flash_init_boot2_copyout(boot2_copyout);
+ 
+     __compiler_memory_barrier();
++#if DOOM_GB
++    gb_flash_begin();
++#endif
+ 
+     connect_internal_flash();
+     flash_exit_xip();
+@@ -54,4 +60,7 @@ void __no_inline_not_in_flash_func(picoflash_sector_program)(uint32_t flash_offs
+     flash_range_program(flash_offs, data, FLASH_SECTOR_SIZE);
+     flash_flush_cache(); // Note this is needed to remove CSn IO force as well as cache flushing
+     flash_enable_xip_via_boot2(boot2_copyout);
++#if DOOM_GB
++    gb_flash_end();
++#endif
+ }
+diff --git a/src/pico/piconet.c b/src/pico/piconet.c
+index f0c9aa68..3fcd3a1d 100644
+--- a/src/pico/piconet.c
++++ b/src/pico/piconet.c
+@@ -10,7 +10,7 @@
+ 
+ boolean net_client_connected;
+ 
+-#if PICO_ON_DEVICE
++#if PICO_ON_DEVICE && !DOOM_GB   // mGB cart: GPIO18/19 are the data bus, so no I2C link
+ #include "hardware/irq.h"
+ #include "hardware/dma.h"
+ #include "hardware/timer.h"
+diff --git a/src/w_file_memory.c b/src/w_file_memory.c
+index 812823af..460f2068 100644
+--- a/src/w_file_memory.c
++++ b/src/w_file_memory.c
+@@ -34,6 +34,9 @@
+ #endif
+ 
+ #if PICO_ON_DEVICE
++#if DOOM_GB
++extern const uint8_t doom_whx[];
++#endif
+ #ifndef TINY_WAD_ADDR
+ #error TINY_WAD_ADDR must be specified
+ #endif

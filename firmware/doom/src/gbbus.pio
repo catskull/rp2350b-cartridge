@@ -1,0 +1,109 @@
+; Cart bus engine for the Doom firmware: the same read path as firmware/bringup/gbbus.pio (FW-B2),
+; plus write capture (gb_wr) so no core has to watch the bus.
+;
+; Read path: PIO + DMA serve every cart read with no CPU involvement.
+;
+;   gb_addr (pio1) --RX FIFO--> DMA A --> DMA B read address
+;   DMA B reads the byte --> gb_data (pio0) TX FIFO --> D0-D7
+;   gb_oe (pio0) drives the D0-D7 directions from /RD, /WR, /CS, A13-A15
+;
+; Here the memory the pointers reach is the Doom ROM (bank 0) and the two frame buffers (the "switchable bank",
+; never switched); the writes are buttons and frame requests, handled by an interrupt (gb_cart.c).
+
+.pio_version 1
+
+; Turns the address into a pointer:
+;   A14 = 0: image base | A15..A0   (the 64 KB image: bank 0 at 0000-3FFF, save RAM window at A000-BFFF)
+;   A14 = 1: X << 14 | A13..A0      (the switchable ROM bank, 16 KB aligned)
+; It samples only when the RX FIFO is empty (mov status = RX level < 1), i.e. once the DMA has taken the
+; previous pointer, so there is never a queue of stale addresses, whatever else is using the DMA.
+; X is reloaded from the TX FIFO every pass (pull noblock leaves it unchanged when nothing is queued), so a
+; bank switch is one FIFO write. The image base (0x2000 | k) << 16 is rebuilt from constants each pass;
+; the loader patches k into the "kset" instruction. Y is scratch.
+; IN_BASE = GPIO0, JMP_PIN = GPIO14 (A14), ISR shifts left, no autopush, STATUS = RX level < 1.
+.program gb_addr
+.wrap_target
+wait_rx:
+    mov y, status
+    jmp !y wait_rx
+    pull noblock
+    mov x, osr
+    jmp pin hi
+    set y, 1
+    in y, 3             ; 001
+    in null, 10         ; 0010000000000
+public kset:
+    set y, 0            ; k (patched)
+    in y, 3             ; 0x2000 | k
+    in pins, 16
+    jmp done
+hi:
+    in x, 18
+    in pins, 14
+done:
+    push block
+.wrap
+
+; Puts each byte from the DMA on D0-D7. OUT_BASE = GPIO16, 8 pins.
+.program gb_data
+.wrap_target
+    pull block
+    out pins, 8
+.wrap
+
+; Drives D0-D7 only for a cart read: /RD low and /WR high, and either A15 low (ROM) or A15:A14:A13 = 101
+; with /CS low (save RAM; served whether or not RAM is enabled). Anything else releases the bus.
+; IN_BASE = GPIO13: bit 0 A13, 1 A14, 2 A15, 3-10 D0-D7, 11 /WR, 12 /RD, 13 /CS. OSR shifts right.
+; OUT_BASE = GPIO16, 8 pins (for mov pindirs).
+.program gb_oe
+.wrap_target
+top:
+    mov osr, pins
+    out y, 2            ; A14:A13
+    out x, 1            ; A15
+    out null, 8         ; D0-D7
+    jmp !x rom
+    jmp !y off          ; A15 high: save RAM needs A14:A13 = 01
+    jmp y-- s1
+s1:
+    jmp !y s2
+    jmp off
+s2:
+    out y, 3            ; /CS:/RD:/WR must be 001
+    jmp !y off
+    jmp y-- s3
+s3:
+    jmp !y on
+    jmp off
+rom:
+    out y, 2            ; /RD:/WR must be 01
+    jmp !y off
+    jmp y-- r1
+r1:
+    jmp !y on
+off:
+    mov pindirs, null
+    jmp top
+on:
+    mov pindirs, ~null
+.wrap
+
+; Write capture: for each write with A15 low (cart ROM area), pushes the last sample taken while /WR was low:
+; A15-A0 in bits 15-0, D7-D0 in bits 23-16. Writes elsewhere (WRAM on the DMG bus, save RAM) are ignored.
+; IN_BASE = GPIO0, JMP_PIN = GPIO24 (/WR), OSR shifts right.
+.program gb_wr
+.wrap_target
+top:
+    wait 0 gpio 24
+low:
+    mov x, pins
+    jmp pin high
+    jmp low
+high:
+    mov osr, x
+    out null, 15
+    out y, 1            ; A15
+    jmp y-- top         ; A15 = 1: not a cart register write
+    mov isr, x
+    push noblock
+.wrap

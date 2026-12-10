@@ -1,0 +1,13 @@
+// Data linked into the Doom firmware: the Game Boy display ROM (bank 0) and the shareware DOOM1 WAD in
+// rp2040-doom's compressed WHX format.
+    .section .rodata.gb_rom, "a"
+    .balign 4
+    .global gb_rom
+gb_rom:
+    .incbin "@GB_ROM_FILE@", 0, 16384
+
+    .section .rodata.doom_whx, "a"
+    .balign 4096
+    .global doom_whx
+doom_whx:
+    .incbin "@WHX_FILE@"
