@@ -16,10 +16,11 @@ set(GBROM_TEST ${CMAKE_CURRENT_LIST_DIR}/../testrom/build/cart_test.gb CACHE FIL
 configure_file(gbrom.S.in ${CMAKE_CURRENT_BINARY_DIR}/gbrom.S @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/gbrom.S PROPERTIES OBJECT_DEPENDS "${GBROM_MGB};${GBROM_MGBVIN};${GBROM_TEST};${GBROM_MIDI}")
 
-add_executable(mgb_bringup main.c usb_descriptors.c ${CMAKE_CURRENT_BINARY_DIR}/gbrom.S)
+add_executable(mgb_bringup main.c usb_descriptors.c usb_audio.c ${CMAKE_CURRENT_BINARY_DIR}/gbrom.S)
 target_include_directories(mgb_bringup PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 pico_generate_pio_header(mgb_bringup ${CMAKE_CURRENT_LIST_DIR}/gbbus.pio)
-target_link_libraries(mgb_bringup pico_stdlib pico_multicore pico_unique_id tinyusb_device hardware_adc hardware_pwm hardware_uart hardware_pio hardware_dma)
+target_link_libraries(mgb_bringup pico_stdlib pico_multicore pico_unique_id tinyusb_device hardware_adc hardware_pwm hardware_uart hardware_pio hardware_dma hardware_flash hardware_sync hardware_watchdog)
+target_compile_definitions(mgb_bringup PRIVATE PICO_STACK_SIZE=0x1000)   # core 0: 4 KB (default 2 KB)
 pico_enable_stdio_usb(mgb_bringup 1)
 pico_enable_stdio_uart(mgb_bringup 0)
 pico_add_extra_outputs(mgb_bringup)

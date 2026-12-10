@@ -9,18 +9,29 @@
 
 .pio_version 1
 
-; Turns the address into a pointer, continuously:
-;   A14 = 0: Y << 16 | A15..A0   (the 64 KB image: bank 0 at 0000-3FFF, save RAM window at A000-BFFF)
-;   A14 = 1: X << 14 | A13..A0   (the switchable ROM bank, 16 KB aligned)
+; Turns the address into a pointer:
+;   A14 = 0: image base | A15..A0   (the 64 KB image: bank 0 at 0000-3FFF, save RAM window at A000-BFFF)
+;   A14 = 1: X << 14 | A13..A0      (the switchable ROM bank, 16 KB aligned)
+; It samples only when the RX FIFO is empty (mov status = RX level < 1), i.e. once the DMA has taken the
+; previous pointer, so there is never a queue of stale addresses, whatever else is using the DMA.
 ; X is reloaded from the TX FIFO every pass (pull noblock leaves it unchanged when nothing is queued), so a
-; bank switch is one FIFO write. IN_BASE = GPIO0, JMP_PIN = GPIO14 (A14), ISR shifts left, no autopush.
-; The clock divider is calibrated so this never outruns the DMA (a full RX FIFO would add stale entries).
+; bank switch is one FIFO write. The image base (0x2000 | k) << 16 is rebuilt from constants each pass;
+; the loader patches k into the "kset" instruction. Y is scratch.
+; IN_BASE = GPIO0, JMP_PIN = GPIO14 (A14), ISR shifts left, no autopush, STATUS = RX level < 1.
 .program gb_addr
 .wrap_target
+wait_rx:
+    mov y, status
+    jmp !y wait_rx
     pull noblock
     mov x, osr
     jmp pin hi
-    in y, 16
+    set y, 1
+    in y, 3             ; 001
+    in null, 10         ; 0010000000000
+public kset:
+    set y, 0            ; k (patched)
+    in y, 3             ; 0x2000 | k
     in pins, 16
     jmp done
 hi:

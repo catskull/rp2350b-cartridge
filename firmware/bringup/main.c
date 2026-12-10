@@ -5,6 +5,9 @@
 // reset held, OE low. Reads are served by PIO + DMA (gbbus.pio, FW-B2); core 1 handles writes and the MIDI
 // registers from RAM with no interrupts (FW-B1).
 //
+// USB audio: the cart is also a UAC2 48 kHz speaker ("mGB Cart"); while macOS plays to it, VIN is that audio
+// (usb_audio.c). Otherwise VIN is the synth / test tones / 'p' stream.
+//
 // MIDI: USB-MIDI (composite with the console) and DIN MIDI (GPIO33) are merged into one 1024-byte FIFO, active
 // sensing and SysEx stripped (FW-D1, plus SysEx: see midi_in). For ROMs flagged as MIDI ROMs, core 1 serves the cart register interface at
 // 7FF0-7FFF (SPEC 7.1): 7FF0 pops a byte (FD when empty), 7FF1 count, 7FF2 version, 7FF3 status.
@@ -20,8 +23,9 @@
 //   r  reset the Game Boy (ROM mode: 200 ms pulse, reboots the ROM) / toggle the reset hold (passive mode)
 //   t  toggle a 440 Hz test tone on the VIN PWM (GPIO34); otherwise MIDI channel 6 plays it
 //   v  VIN waveform: sine, square, saw, triangle, supersaw, FM, PWM
+//   a  toggle the USB audio automatic gain control
 //   p  play streamed audio on VIN (sent by firmware/tools/play_audio.py, not typed)
-//   o  select the next ROM (takes effect at the next reset or power-up)
+//   o  select the next ROM (saved in flash; takes effect at the next reset or power-up)
 //   m  toggle the MIDI monitor (hex dump of USB and DIN MIDI, active sensing and clock only counted)
 //   h  help
 // LED (GPIO39): slow blink = no cart VCC, fast blink = cart VCC valid.
@@ -40,6 +44,10 @@
 #include "hardware/dma.h"
 #include "hardware/structs/busctrl.h"
 #include "gbbus.pio.h"
+#include "usb_audio.h"
+#include "hardware/flash.h"
+#include "hardware/watchdog.h"
+#include "hardware/sync.h"
 #include "hardware/uart.h"
 #include "hardware/vreg.h"
 #include "hardware/structs/sio.h"
@@ -74,6 +82,7 @@
 
 static bool tone_on, midi_mon = true, hold = true, cart_power, rom_mode = true;
 static void vin_status(void);
+static void diag_print(void);
 static uint32_t usb_bytes, din_bytes, midi_sense, midi_clock, midi_sysex, din_last_ms;
 
 // ---------------------------------------------------------------- bus engine (core 1)
@@ -88,7 +97,30 @@ static const rom_t ROMS[] = {               // regs: serve the MIDI register int
     {"cart test", rom_test, rom_test_end, false},
 };
 #define NROMS (sizeof ROMS / sizeof ROMS[0])
-static uint rom_sel = 0;                       // takes effect at the next cart start
+static uint rom_sel = 0;                       // takes effect at the next cart start; saved in flash
+
+// Settings in the last flash sector (well past the ~250 KB image), so the ROM choice survives power loss.
+#define SETTINGS_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE)
+#define SETTINGS_MAGIC  0x6d474231u            // "mGB1"
+typedef struct { uint32_t magic, rom_sel, check; } settings_t;
+
+static void settings_load(void) {
+    const settings_t *st = (const settings_t *)(XIP_BASE + SETTINGS_OFFSET);
+    if (st->magic == SETTINGS_MAGIC && st->check == ~st->rom_sel && st->rom_sel < NROMS) rom_sel = st->rom_sel;
+}
+
+// Core 1 and the bus DMA run from RAM, so only core 0 has to stay off flash: interrupts off for the
+// ~50 ms erase + program (USB just sees a short stall).
+static void settings_save(void) {
+    static uint8_t page[FLASH_PAGE_SIZE];
+    for (unsigned i = 0; i < sizeof page; i++) page[i] = 0xff;
+    settings_t st = {SETTINGS_MAGIC, rom_sel, ~(uint32_t)rom_sel};
+    memcpy(page, &st, sizeof st);
+    uint32_t irq = save_and_disable_interrupts();
+    flash_range_erase(SETTINGS_OFFSET, FLASH_SECTOR_SIZE);
+    flash_range_program(SETTINGS_OFFSET, page, FLASH_PAGE_SIZE);
+    restore_interrupts(irq);
+}
 
 typedef struct {
     const uint8_t *rom;
@@ -145,12 +177,19 @@ static uint8_t img[0x10000] __attribute__((aligned(0x10000)));
 static const uint SM_ADDR = 0, SM_DATA = 0, SM_OE = 1;
 static uint off_addr, off_data, off_oe;
 static int dma_a = -1, dma_b = -1;
-static float addr_div = 1.0f;                  // gb_addr clock divider, calibrated at boot
 static volatile uint32_t cur_rambank;          // save RAM bank in the image window (core 1 writes)
 static bool img_loaded;
 
 static void bus_pio_init(void) {               // once, at boot
-    off_addr = pio_add_program(BUS_PIO_ADDR, &gb_addr_program);
+    // Patch the image base into gb_addr: img must sit at (0x2000 | k) << 16, k < 8.
+    uintptr_t base = (uintptr_t)img >> 16;
+    hard_assert((base & ~7u) == 0x2000 && ((uintptr_t)img & 0xffff) == 0);
+    static uint16_t prog[32];
+    for (uint i = 0; i < gb_addr_program.length; i++) prog[i] = gb_addr_program.instructions[i];
+    prog[gb_addr_offset_kset] = (uint16_t)pio_encode_set(pio_y, base & 7);
+    pio_program_t pp = gb_addr_program;
+    pp.instructions = prog;
+    off_addr = pio_add_program(BUS_PIO_ADDR, &pp);
     off_data = pio_add_program(BUS_PIO_DATA, &gb_data_program);
     off_oe = pio_add_program(BUS_PIO_DATA, &gb_oe_program);
     for (uint p = PIN_D0; p < PIN_D0 + 8; p++) pio_gpio_init(BUS_PIO_DATA, p);   // D0-D7 now belong to pio0
@@ -163,8 +202,8 @@ static void bus_pio_stop(void) {
     pio_sm_set_enabled(BUS_PIO_ADDR, SM_ADDR, false);
     pio_sm_set_enabled(BUS_PIO_DATA, SM_DATA, false);
     pio_sm_set_enabled(BUS_PIO_DATA, SM_OE, false);
-    dma_channel_abort(dma_a);
-    dma_channel_abort(dma_b);
+    dma_stop(dma_a);                           // both first, then abort: they chain to each other
+    dma_stop(dma_b);
     pio_sm_set_pindirs_with_mask(BUS_PIO_DATA, SM_OE, 0, 0xffu << PIN_D0);       // release D0-D7
 }
 
@@ -176,11 +215,8 @@ static void bus_pio_start(const uint8_t *hi_bank) {
     sm_config_set_in_pins(&c, 0);
     sm_config_set_jmp_pin(&c, 14);
     sm_config_set_in_shift(&c, false, false, 32);           // shift left, no autopush
-    sm_config_set_clkdiv(&c, addr_div);
+    sm_config_set_mov_status(&c, STATUS_RX_LESSTHAN, 1);    // mov status: all ones when RX is empty
     pio_sm_init(pa, SM_ADDR, off_addr, &c);
-    pio_sm_put(pa, SM_ADDR, (uint32_t)img >> 16);            // Y = image base
-    pio_sm_exec(pa, SM_ADDR, pio_encode_pull(false, true));
-    pio_sm_exec(pa, SM_ADDR, pio_encode_mov(pio_y, pio_osr));
     pio_sm_put(pa, SM_ADDR, (uint32_t)hi_bank >> 14);        // X = switchable bank base
     pio_sm_exec(pa, SM_ADDR, pio_encode_pull(false, true));
     pio_sm_exec(pa, SM_ADDR, pio_encode_mov(pio_x, pio_osr));
@@ -220,24 +256,6 @@ static void bus_pio_start(const uint8_t *hi_bank) {
     pio_sm_set_enabled(pd, SM_OE, true);
     dma_channel_start(dma_a);
     pio_sm_set_enabled(pa, SM_ADDR, true);
-}
-
-// Slowest-first search for the fastest gb_addr rate the DMA keeps up with (no blocking push on a full RX
-// FIFO), plus one step of margin. A backlog would serve bytes for addresses up to four samples old.
-static bool addr_stalls(float div) {
-    pio_sm_set_clkdiv(BUS_PIO_ADDR, SM_ADDR, div);
-    BUS_PIO_ADDR->fdebug = 1u << (PIO_FDEBUG_RXSTALL_LSB + SM_ADDR);
-    sleep_ms(5);
-    return BUS_PIO_ADDR->fdebug & (1u << (PIO_FDEBUG_RXSTALL_LSB + SM_ADDR));
-}
-
-static void bus_pio_calibrate(void) {
-    static const float divs[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f, 4.0f, 6.0f};
-    unsigned i = 0;
-    while (i < sizeof divs / sizeof divs[0] - 1 && addr_stalls(divs[i])) i++;
-    if (i < sizeof divs / sizeof divs[0] - 1) i++;
-    addr_div = divs[i];
-    pio_sm_set_clkdiv(BUS_PIO_ADDR, SM_ADDR, addr_div);
 }
 
 static void __not_in_flash_func(copy_words)(void *dst, const void *src, uint32_t bytes) {   // RAM-resident
@@ -360,6 +378,7 @@ static void plog_print(void) {
     for (unsigned i = 0; i < sizeof R / sizeof R[0]; i++)
         if (boot_reason & R[i].bit) printf(" %s", R[i].name);
     printf(" (chip_reset %08lx)\n", (unsigned long)boot_reason);
+    diag_print();
     uint32_t first = plog_n > PLOG_N ? plog_n - PLOG_N : 0;
     if (plog_n > PLOG_N) printf("(%lu older events dropped)\n", (unsigned long)first);
     for (uint32_t i = first; i < plog_n; i++) {
@@ -441,9 +460,8 @@ static void status(void) {
            (unsigned long)(clock_get_hz(clk_sys) / 1000000));
     printf("cart VCC   %.2f V  (%s)\n", v, v > VCC_ON ? "valid" : v < 1.0f ? "absent" : "LOW");
     printf("mode       %s\n", rom_mode ? "ROM" : "passive: data bus never driven");
-    printf("bus        PIO + DMA, address sampled every %.0f ns (divider %.2f), RX stalls %s\n",
-           (addr_div * 7e9f) / clock_get_hz(clk_sys), addr_div,
-           BUS_PIO_ADDR->fdebug & (1u << (PIO_FDEBUG_RXSTALL_LSB + SM_ADDR)) ? "YES" : "none");
+    printf("bus        PIO + DMA, address sampled when the DMA is ready (no queue), RX stalls %s\n",
+           BUS_PIO_ADDR->fdebug & (1u << (PIO_FDEBUG_RXSTALL_LSB + SM_ADDR)) ? "YES (should not happen)" : "none");
     printf("ROM        %s (%u KB)%s   save RAM writes %lu\n", ROMS[rom_sel].name,
            (unsigned)((ROMS[rom_sel].end - ROMS[rom_sel].data) / 1024),
            cart.rom && cart.rom != ROMS[rom_sel].data ? " [selected, not yet running: press r]" : "",
@@ -451,6 +469,7 @@ static void status(void) {
     printf("/RST sense %s     reset hold %s     OE %s\n", gpio_get(PIN_RST) ? "high" : "low ",
            hold ? "ON " : "off", gpio_get(PIN_OE) ? "high" : "low");
     vin_status();
+    usb_audio_status();
     printf("MIDI in    USB %lu  DIN %lu bytes (active sense %lu, SysEx %lu dropped, clock %lu)  USB %s\n",
            (unsigned long)usb_bytes, (unsigned long)din_bytes, (unsigned long)midi_sense,
            (unsigned long)midi_sysex, (unsigned long)midi_clock,
@@ -462,7 +481,7 @@ static void status(void) {
 
 static void help(void) {
     printf("keys: s status, g bus snapshot, w bus watch (500 ms), b ROM/passive mode, o next ROM, r reset, "
-           "t VIN test tone, v VIN waveform, m MIDI monitor, l power log, x read trace, h help\n");
+           "t VIN test tone, v VIN waveform, a USB audio AGC, m MIDI monitor, l power log, x read trace, h help\n");
 }
 
 static void snapshot(void) {
@@ -594,6 +613,7 @@ static volatile uint32_t aud_underruns;
 
 static bool tone_tick(struct repeating_timer *t) {
     (void)t;
+    if (usb_audio_active()) return true;       // the USB audio DMA owns the PWM
     if (aud_play) {
         uint32_t tl = aud_tail;
         if (tl != aud_head) {
@@ -821,9 +841,49 @@ static void pins_init(void) {
     gpio_set_function(PIN_MIDI_RX, GPIO_FUNC_UART);   // uart_init runs in main, after the clock change
 }
 
+// ---------------------------------------------------------------- crash / hang diagnostics
+// Watchdog scratch registers survive the reboot: [4] magic, [5] main-loop stage, [6] fault PC, [7] fault LR.
+#define DIAG_MAGIC 0xd1a90001u
+#define CRUMB(n) (watchdog_hw->scratch[5] = (n))
+static const char *const STAGES[] = {"?", "tud_task", "usb_audio_task", "cart VCC", "midi_poll", "audio stream",
+                                     "console command", "status/print"};
+static uint32_t diag_kind, diag_stage, diag_pc, diag_lr;   // what the last reboot recorded
+
+void __attribute__((used)) hardfault_c(uint32_t *frame) {
+    watchdog_hw->scratch[4] = DIAG_MAGIC;
+    watchdog_hw->scratch[6] = frame[6];        // stacked PC
+    watchdog_hw->scratch[7] = frame[5];        // stacked LR
+    watchdog_reboot(0, 0, 0);
+    while (true) tight_loop_contents();
+}
+
+void __attribute__((naked)) isr_hardfault(void) {
+    __asm volatile("tst lr, #4\n ite eq\n mrseq r0, msp\n mrsne r0, psp\n b hardfault_c\n");
+}
+
+static void diag_boot(void) {
+    if (watchdog_caused_reboot() || watchdog_hw->scratch[4] == DIAG_MAGIC) {
+        diag_kind = watchdog_hw->scratch[4] == DIAG_MAGIC ? 2 : 1;   // 2 = fault, 1 = hang (watchdog)
+        diag_stage = watchdog_hw->scratch[5];
+        diag_pc = watchdog_hw->scratch[6];
+        diag_lr = watchdog_hw->scratch[7];
+    }
+    watchdog_hw->scratch[4] = 0;
+    watchdog_hw->scratch[6] = 0;
+}
+
+static void diag_print(void) {
+    if (!diag_kind) return;
+    uint32_t st = diag_stage < sizeof STAGES / sizeof STAGES[0] ? diag_stage : 0;
+    if (diag_kind == 2) printf("LAST CRASH: hard fault at pc %08lx lr %08lx (main loop stage: %s)\n",
+                               (unsigned long)diag_pc, (unsigned long)diag_lr, STAGES[st]);
+    else printf("LAST CRASH: main loop stuck > 3 s in %s, watchdog reboot\n", STAGES[st]);
+}
+
 int main(void) {
     pins_init();                            // before stdio: the bus must be safe immediately
     boot_reason = powman_hw->chip_reset;
+    diag_boot();
     vreg_set_voltage(SYS_VREG);
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
@@ -831,15 +891,22 @@ int main(void) {
     tusb_init();                            // composite CDC + MIDI; stdio_usb uses the CDC interface
     stdio_init_all();
     tone_init();
+    usb_audio_init(PIN_VINPWM);
     bus_pio_init();
+    settings_load();
     engine_load();                          // ready with OE low, so the first start is immediate
-    bus_pio_calibrate();
 
+    watchdog_enable(3000, true);              // reboots (and records the stage) if the main loop hangs
     bool was_connected = false;
     uint32_t last_vcc = 0, last_led = 0, vcc_count = 0;
     while (true) {
         uint32_t now = to_ms_since_boot(get_absolute_time());
+        watchdog_update();
+        CRUMB(1);
         tud_task();
+        CRUMB(2);
+        usb_audio_task();
+        CRUMB(3);
 
         bool conn = stdio_usb_connected();
         if (conn && !was_connected) {
@@ -879,13 +946,17 @@ int main(void) {
             gpio_xor_mask64(1ull << PIN_LED);
         }
 
+        CRUMB(4);
         midi_poll();
 
+        CRUMB(5);
         if (aud_stream) { aud_poll(now); continue; }   // the console input is audio data
+        CRUMB(6);
         int c = getchar_timeout_us(0);
         switch (c) {
         case 's': status(); break;
         case 'l': plog_print(); break;
+        case 'a': usb_audio_toggle_agc(); break;
         case 'x': {
             uint32_t n = trace_n;
             printf("read trace: %lu reads (address:samples=byte), ~0.1 us per sample\n", (unsigned long)n);
@@ -919,7 +990,8 @@ int main(void) {
             break;
         case 'o':
             rom_sel = (rom_sel + 1) % NROMS;
-            printf("ROM: %s (press r to reset into it)\n", ROMS[rom_sel].name);
+            settings_save();
+            printf("ROM: %s (saved; press r, or power-cycle / restart the cart, to run it)\n", ROMS[rom_sel].name);
             break;
         case 't': tone_on = !tone_on; vin_update(); printf("VIN test tone %s\n", tone_on ? "440 Hz" : "off"); break;
         case 'v':
