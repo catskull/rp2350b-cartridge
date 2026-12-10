@@ -1,0 +1,7 @@
+// The Game Boy test ROM, in .data so the SDK copies it to RAM at boot (core 1 must not touch flash).
+.section .data.gbrom, "aw"
+.balign 4
+.global gbrom, gbrom_end
+gbrom:
+.incbin "@GBROM@"
+gbrom_end:

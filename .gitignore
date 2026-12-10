@@ -7,3 +7,6 @@ __pycache__/
 fp-info-cache
 _autosave-*
 *.lck
+
+# firmware build output
+firmware/*/build/

@@ -175,7 +175,7 @@ Use the Pico SDK 2.x in C, with TinyUSB (included in the SDK).
 5. Changing the ROM requires a power cycle, unless FW-R6 (swap the ROM while holding the console in reset) is implemented.
 6. VIN audio does not work on an AGB, and is noisy by nature.
 7. Margins on the 3.3V side of the data bus are not guaranteed by any spec. The TXS0108E is fitted for this reason.
-8. If the modules are the A2 stepping, the address and control inputs rely on 5V tolerance that Raspberry Pi only qualified on A4. Raspberry Pi says the GPIO circuitry is the same on both steppings. The 330 Ω resistors limit current during the short power-up window before the module's 3V3 is up.
+8. (The first board's module is A4, see §9.1; this applies only to an A2 module.) If the modules are the A2 stepping, the address and control inputs rely on 5V tolerance that Raspberry Pi only qualified on A4. Raspberry Pi says the GPIO circuitry is the same on both steppings. The 330 Ω resistors limit current during the short power-up window before the module's 3V3 is up.
 
 ## 7. mGB patch and cart register interface
 
@@ -213,7 +213,7 @@ Use the Pico SDK 2.x in C, with TinyUSB (included in the SDK).
 - **TST-10** Direct data bus A/B test: with the TXS0108E removed and the HW-B4 bypass pads bridged, repeat TST-1 and TST-2. Record whether 3.3V drive is reliable. This informs rev B.
 
 ## 9. Open questions (resolve before ordering rev A boards)
-1. ⚠ Confirm the RP2350 revision on the purchased Core2350B2 modules. A4 is qualified for 5V; A2 (seen in Waveshare's photos) uses the same pads but isn't qualified. Rev A accepts the A2 risk (§6 item 8).
+1. ~~Confirm the RP2350 revision on the purchased Core2350B2 modules.~~ Resolved 2026-12-09: the first assembled board's module is **A4** (bring-up firmware reads the boot ROM version, `rp2350_rom_version()` = 4), which is qualified for 5V. Check each further module the same way (`s` in the bring-up console).
 2. ⚠ Confirm the edge-connector pinout against Pan Docs or an existing open cart design. (PCB thickness resolved: 0.8 mm, see HW-X1.)
 3. ⚠ Does the FPC adapter have a VBUS diode?
 4. ⚠ When does the CGB/AGB boot ROM first read the cart? Measure it; this sets the real budget for FW-R1.
