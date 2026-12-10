@@ -1,0 +1,6 @@
+// The gamepad ROM (bank 0), served from RAM by the bus engine.
+    .section .rodata.gb_rom, "a"
+    .balign 4
+    .global gb_rom
+gb_rom:
+    .incbin "@GB_ROM_FILE@", 0, 16384

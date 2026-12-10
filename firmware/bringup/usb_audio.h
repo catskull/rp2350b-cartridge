@@ -18,5 +18,6 @@ void usb_audio_task(void);           // every main-loop pass, after tud_task()
 bool usb_audio_active(void);         // true while the host streams: the PWM is ours
 void usb_audio_status(void);
 void usb_audio_toggle_agc(void);   // console a
+float usb_audio_peak(void);          // output level (0..1, after AGC and volume) since the last call
 
 #endif

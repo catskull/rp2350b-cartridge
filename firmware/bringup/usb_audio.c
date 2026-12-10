@@ -45,6 +45,7 @@ static int16_t volume[3];
 static float gain_l = 0.5f, gain_r = 0.5f;     // host volume per channel, includes the /2 of the mono mix
 static bool agc_on = true;
 static float env, agc_gain = 1.0f;             // AGC envelope (peak follower) and smoothed gain
+static float peak;                             // output peak since usb_audio_peak() (0..1)
 
 #define AGC_TARGET   0.7f                      // envelope level the AGC aims for (then the soft limiter)
 #define AGC_MAX      16.0f                     // +24 dB
@@ -104,6 +105,12 @@ void usb_audio_toggle_agc(void) {
     printf("USB audio AGC %s\n", agc_on ? "on" : "off");
 }
 
+float usb_audio_peak(void) {
+    float p = peak;
+    peak = 0.0f;
+    return p > 1.0f ? 1.0f : p;
+}
+
 bool usb_audio_active(void) {
     return running;
 }
@@ -153,6 +160,7 @@ void usb_audio_task(void) {
                 x = tanhf(x * agc_gain);
             }
             x *= vol;
+            if (fabsf(x) > peak) peak = fabsf(x);
             lcg = lcg * 1664525u + 1013904223u;
             float d = ((int)(lcg >> 16 & 0xff) - (int)(lcg >> 24)) * (1.0f / 256.0f);   // TPDF, +-1 LSB
             float y = 128.0f + x * 126.0f + err;

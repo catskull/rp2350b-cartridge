@@ -259,5 +259,9 @@ Results on the first hand-assembled board, 2026-12-09. Firmware: `firmware/bring
 - DMG fallback (also verified on the Pocket in GB mode): 160x72 grayscale frames (180 tiles) with every line shown twice by changing SCY in each HBlank, copied by the CPU with SP aimed at the cart (`pop`, 10 bytes per HBlank plus VBlank bursts), double buffered in two disjoint tile sets (LCDC.4 and the map flip together). Interrupts off, all polled.
 - Sound: Doom's 49716 Hz mix to the VIN PWM; the ROM sets NR50 = `FF`. Clock 200 MHz (Doom's 270 MHz overclock with its flash timing crashed on this module).
 
+**Gamepad (side project, `firmware/gamepad`)**
+- The Game Boy as a USB controller and speaker: a composite device with a UAC2 48 kHz speaker played on VIN (the bring-up USB audio path), a game controller speaking the wired Switch Pro Controller protocol (its VID/PID and report descriptor, since Apple's GameController framework ignores generic HID gamepads), and the CDC console. Verified on macOS (GameController: "Switch Pro Controller", all buttons) and iOS.
+- Same PIO + DMA read engine and write-capture state machine. The ROM writes the joypad to `2000` on every change and shows a 20 x 18 text screen the cart keeps at `3C00` (a third copied per VBlank). Mapping: A, B, D-pad as themselves, Select = X, Start = Y.
+
 **Not done yet**
 - CGB/AGB double speed (TST-2), save RAM to flash (FW-S2), mass storage / ROM upload (FW-U2), MBC3/MBC5, VIN audio on hardware (TST-9).
