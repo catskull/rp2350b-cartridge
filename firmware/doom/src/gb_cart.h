@@ -6,8 +6,17 @@
 #include <stdbool.h>
 
 #define GB_FRAME_BYTES (360 * 16)            // 20x18 tiles, 2bpp
-#define GB_PAL_OFFSET (GB_FRAME_BYTES + 18 * 32)    // after the CGB attribute map (palette, VRAM bank): 0x18C0
-#define GB_BUFFER_BYTES (GB_PAL_OFFSET + 64)         // + the frame's 8 CGB palettes
+// CGB hi-color frame (gbrom/doom_gb.asm): tiles, the 18 x 32 attribute map, then (rendered here; published apart)
+// palettes 0-2 for each of the 144 lines
+#define GB_HC_ATTR     0x1680
+#define GB_HC_PALPTR   0x18c0                // in a cart frame buffer: where its line palettes are (2 bytes)
+#define GB_HC_TAG      0x18c2                // in a cart frame buffer: the frame number, written last
+#define GB_HC_PAL      0x18c0                // in the rendered frame: the line palettes
+#define GB_HC_PAL_LINE 24
+#define GB_HC_PAL_BYTES (144 * GB_HC_PAL_LINE)
+#define GB_HC_BYTES    (GB_HC_PAL + GB_HC_PAL_BYTES)
+#define GB_HC_BUF0     0x1000                // cart addresses: frame buffers (even / odd frame numbers)
+#define GB_HC_BUF1     0x4000
 #define GB_PALETTE_ADDR 0x3f80               // CGB BG palettes (64 bytes) in the ROM bank, read once at start
 
 #ifdef __cplusplus

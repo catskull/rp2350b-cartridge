@@ -1,10 +1,12 @@
 // mGB cart side of the Game Boy Doom port.
 //
-// Bus: the bring-up firmware's PIO + DMA read engine (FW-B2) serves the Doom display ROM (gbrom/doom_gb.asm) at
-// 0000-3FFF and two frame buffers at 4000-7FFF from RAM; a fourth state machine captures writes, so neither core
-// watches the bus (Doom needs both). Writes: 2xxx = buttons, 3xxx = "render frame n into buffer n & 1" (31xx: a
-// DMG frame, 160x72 grayscale). The request is served on core 1 by the PIO interrupt: gb_render_frame() fills
-// the buffer, then 3FF0 = n tells the Game Boy it is ready.
+// Bus: the bring-up firmware's PIO + DMA read engine (FW-B2) serves the Doom display ROM (gbrom/doom_gb.asm) and
+// the frame buffers from RAM; a fourth state machine captures writes, so neither core watches the bus (Doom needs
+// both). Writes: 2xxx = buttons, 3xxx = "frame n into buffer n & 1" (31xx: a DMG frame, 160x72 grayscale, at
+// 4000 / 6000). The request is served on core 1 by the PIO interrupt, then 3FF0 = n tells the Game Boy it is
+// ready. CGB frames are hi-color (tiles, attributes and per-line palettes, at 1000 / 4000): the Game Boy reads
+// the shown frame's palettes during display, so the next frame is rendered ahead into private RAM and only
+// copied into a cart buffer when requested (by then that buffer is no longer on screen).
 //
 // Audio: Doom's mixer output is played on the VIN pin (GPIO34, 8-bit PWM at ~1 MHz) at 49716 Hz, paced by the
 // wrap interrupt of an unused PWM slice, with TPDF dither and first-order noise shaping (as the USB audio path).
@@ -79,6 +81,10 @@ static const uint SM_ADDR = 0, SM_WR = 1, SM_DATA = 0, SM_OE = 1;
 static int dma_a = -1, dma_b = -1;
 
 static volatile uint8_t buttons;
+static volatile uint8_t gb_diag[4];
+static volatile uint8_t hdma_hist[8], hdma_i;       // HDMA5 at the last 8 VBlanks
+static volatile uint32_t vbl_over, vbl_over_max;   // VBlanks whose work ran into the screen, the furthest line
+extern volatile uint32_t gb_doom_fresh, gb_doom_stale, gb_fit_us;   // gb_video.c          // written by the ROM to 38xx: 0 KEY1 after the speed switch, 1 late lines
 static volatile bool cart_power, flash_busy, render_active;
 static volatile uint32_t frames, requests, writes, vcc_mv, starts, underruns, render_us;
 static int gain16 = 32;                      // audio gain, 16 = 1x
@@ -131,7 +137,12 @@ static void diag_print(void) {
 
 void gb_cart_poll(void);
 
+// Called from Doom's sound update, which runs on both cores (core 1 updates the sound while it waits for its
+// part of the rendering). Only core 0 counts: the USB console (TinyUSB) must not be used from both cores (doing
+// so wedged USB, and then the game: core 1 blocked in stdio, core 0 waiting for core 1), and the watchdog
+// should see core 0's game loop.
 void gb_watchdog(void) {
+    if (get_core_num() != 0) return;
     watchdog_update();
     static uint32_t last;
     uint32_t now = time_us_32();
@@ -216,6 +227,7 @@ static void bus_start(void) {
     sm_config_set_jmp_pin(&c, PIN_WR);
     sm_config_set_out_shift(&c, true, false, 32);
     sm_config_set_in_shift(&c, false, false, 32);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);   // 8 deep
     pio_sm_init(pa, SM_WR, off_wr, &c);
 
     c = gb_data_program_get_default_config(off_data);
@@ -259,29 +271,73 @@ static void bus_start(void) {
 
 #define WR_IRQ_SOURCE (PIO_INTR_SM0_RXNEMPTY_BITS << SM_WR)
 
+// Two interrupts on core 1: wr_irq (high priority, short) empties the write FIFO as soon as anything arrives:
+// buttons, diagnostics, and frame requests into req_q; render_irq (lowest priority, pended by wr_irq) serves the
+// requests, for ~20 ms each. (Serving them in wr_irq itself left the FIFO unread meanwhile: writes were lost,
+// a lost request stalled the Game Boy.)
+static volatile uint16_t req_q[16];          // frame number, | 0x100 for a DMG frame
+static volatile uint32_t req_head, req_tail, req_lost;
+static uint render_irq_num;
+
 static void __not_in_flash_func(wr_irq)(void) {
-    render_active = true;
-    __dmb();
-    if (flash_busy) {                        // flash is being written: no flash code now, come back after
-        hw_clear_bits(&BUS_PIO_ADDR->inte0, WR_IRQ_SOURCE);
-        render_active = false;
-        return;
-    }
-    int req = -1;
-    bool dmg = false;
     while (!(BUS_PIO_ADDR->fstat & (1u << (PIO_FSTAT_RXEMPTY_LSB + SM_WR)))) {
         uint32_t w = BUS_PIO_ADDR->rxf[SM_WR];
         uint32_t a = w & 0xf000, d = (w >> 16) & 0xff;
         writes++;
+        if ((w & 0xff00) == 0x3800) {
+            if ((w & 0xff) < 4) gb_diag[w & 3] = (uint8_t)d;
+            if ((w & 0xff) == 3) hdma_hist[hdma_i++ & 7] = (uint8_t)d;
+            if ((w & 0xff) == 2) { if (d < 144) vbl_over++; if (d < 144 && d + 1u > vbl_over_max) vbl_over_max = d + 1; }
+            continue;
+        }
         if (a == 0x2000) buttons = (uint8_t)d;
-        else if (a == 0x3000) { req = (int)d; dmg = w & 0x100; }   // 31xx: DMG (line-doubled grayscale) frame
+        else if (a == 0x3000) {              // 31xx: DMG frame
+            if (req_head - req_tail < 16) req_q[req_head++ & 15] = (uint16_t)(d | (w & 0x100));
+            else req_lost++;
+        }
     }
-    if (req >= 0) {
+    if (req_head != req_tail) irq_set_pending(render_irq_num);
+}
+
+static void __not_in_flash_func(render_irq)(void) {
+    render_active = true;
+    __dmb();
+    if (flash_busy) {                        // flash is being written: no flash code now (the next Game Boy
+        render_active = false;               // write pends this again)
+        return;
+    }
+    while (req_tail != req_head) {
+        uint16_t q = req_q[req_tail & 15];
+        req_tail++;
+        int req = q & 0xff;
+        bool dmg = q & 0x100;
         uint32_t t0 = time_us_32();
-        gb_render_frame(gb_mem + 0x4000 + (req & 1) * 0x2000, (uint8_t)((req & 1) << 3), dmg);   // frame n -> VRAM bank n & 1
+        if (dmg) {                           // DMG: render frame n straight into buffer n & 1
+            gb_render_frame(gb_mem + 0x4000 + (req & 1) * 0x2000, 0, true);
+            __dmb();
+            gb_mem[READY_ADDR] = (uint8_t)req;
+        } else {                             // CGB hi-color: publish the frame rendered ahead, then the next one
+            static uint8_t ahead[GB_HC_BYTES];
+            static bool have_ahead;
+            static const uint16_t PAL_BUF[3] = {0x2900, 0x5900, 0x6700};   // line palettes: 3 buffers in turn
+            static int pal_next;
+            if (!have_ahead) gb_render_frame(ahead, 0, false);
+            uint8_t *dst = gb_mem + ((req & 1) ? GB_HC_BUF1 : GB_HC_BUF0);
+            memcpy(dst, ahead, GB_HC_PAL);   // tiles + attributes
+            uint8_t bank = (uint8_t)((req & 1) << 3);   // frame n -> VRAM bank n & 1
+            for (int j = 0; j < 18 * 32; j++) dst[GB_HC_ATTR + j] |= bank;
+            uint16_t pa = PAL_BUF[pal_next];
+            pal_next = (pal_next + 1) % 3;
+            memcpy(gb_mem + pa, ahead + GB_HC_PAL, GB_HC_PAL_BYTES);
+            dst[GB_HC_PALPTR] = (uint8_t)pa;
+            dst[GB_HC_PALPTR + 1] = (uint8_t)(pa >> 8);
+            __dmb();
+            dst[GB_HC_TAG] = (uint8_t)req;   // the frame is there
+            gb_mem[READY_ADDR] = (uint8_t)req;
+            gb_render_frame(ahead, 0, false);
+            have_ahead = true;
+        }
         render_us = time_us_32() - t0;
-        __dmb();
-        gb_mem[READY_ADDR] = (uint8_t)req;
         requests++;
         frames++;
     }
@@ -289,8 +345,12 @@ static void __not_in_flash_func(wr_irq)(void) {
 }
 
 void gb_cart_core1_init(void) {
+    render_irq_num = (uint)user_irq_claim_unused(true);
+    irq_set_exclusive_handler(render_irq_num, render_irq);
+    irq_set_priority(render_irq_num, 0xc0);   // lowest: it runs for ~20 ms
+    irq_set_enabled(render_irq_num, true);
     irq_set_exclusive_handler(PIO1_IRQ_0, wr_irq);
-    irq_set_priority(PIO1_IRQ_0, 0xc0);      // lowest: it can run for a few ms
+    irq_set_priority(PIO1_IRQ_0, 0x80);      // above it: the FIFO is always emptied promptly
     hw_set_bits(&BUS_PIO_ADDR->inte0, WR_IRQ_SOURCE);
     irq_set_enabled(PIO1_IRQ_0, true);
 }
@@ -312,7 +372,6 @@ void __not_in_flash_func(gb_flash_end)(void) {
     restore_interrupts(flash_irq_state);
     flash_busy = false;
     __dmb();
-    hw_set_bits(&BUS_PIO_ADDR->inte0, WR_IRQ_SOURCE);   // serves anything that came in meanwhile
 }
 
 // ---------------------------------------------------------------- audio + power (core 0, PWM wrap interrupt)
@@ -436,16 +495,31 @@ void gb_cart_poll(void) {
         printf("frames %lu (last %lu us), cart writes %lu, ready %u, audio gain %d/16, underruns %lu\n",
                (unsigned long)frames, (unsigned long)render_us, (unsigned long)writes, gb_mem[READY_ADDR], gain16,
                (unsigned long)underruns);
+        printf("frames taken from Doom: %lu new, %lu repeats (Doom not ready); colour fit %lu us of the last render\n",
+               (unsigned long)gb_doom_fresh, (unsigned long)gb_doom_stale, (unsigned long)gb_fit_us);
+        printf("Game Boy: KEY1 %02x (%s speed), last frame %u lines with late palette writes\n", gb_diag[0],
+               gb_diag[0] & 0x80 ? "double" : "normal", gb_diag[1]);
+        printf("HBlank DMA left at the last VBlanks (HDMA5, ff = done):");
+        for (int j = 0; j < 8; j++) printf(" %02x", hdma_hist[(hdma_i + j) & 7]);
+        printf("\n");
+        printf("frame requests: %lu queued, %lu served, %lu lost (queue full)\n", (unsigned long)req_head,
+               (unsigned long)req_tail, (unsigned long)req_lost);
+        printf("VBlank work ended on line %u; %lu VBlanks ran into the screen (up to line %lu)\n", gb_diag[2],
+               (unsigned long)vbl_over, (unsigned long)(vbl_over_max ? vbl_over_max - 1 : 0));
         break;
     case '+': if (gain16 < 128) gain16 += 4; printf("audio gain %d/16\n", gain16); break;
     case '-': if (gain16 > 4) gain16 -= 4; printf("audio gain %d/16\n", gain16); break;
     case 'l': diag_print(); break;
     case 'a': {                              // palettes + attribute map of the last frame
         uint8_t r = gb_mem[READY_ADDR];
-        const uint8_t *fb = gb_mem + 0x4000 + (r & 1) * 0x2000;
-        printf("palettes of frame %u (CGB 15-bit, darkest .. brightest):", r);
-        for (int i = 0; i < 64; i += 2) printf("%s%04x", i % 8 ? " " : "\n  ", fb[GB_PAL_OFFSET + i] | fb[GB_PAL_OFFSET + i + 1] << 8);
-        const uint8_t *at = fb + GB_FRAME_BYTES;
+        const uint8_t *fb = gb_mem + ((r & 1) ? GB_HC_BUF1 : GB_HC_BUF0);
+        const uint8_t *lp = gb_mem + (fb[GB_HC_PALPTR] | fb[GB_HC_PALPTR + 1] << 8);
+        printf("frame %u (hi-color), palettes 0-2 of lines 0, 60, 119 (CGB 15-bit):", r);
+        for (int l = 0; l < 120; l += 60 - (l == 60)) {
+            printf("\n  %3d:", l);
+            for (int i = 0; i < GB_HC_PAL_LINE; i += 2) printf(" %04x", lp[l * GB_HC_PAL_LINE + i] | lp[l * GB_HC_PAL_LINE + i + 1] << 8);
+        }
+        const uint8_t *at = fb + GB_HC_ATTR;
         printf("\nattributes of frame %u:\n", r);
         for (int y = 0; y < 18; y++) {
             for (int x = 0; x < 20; x++) printf("%02x", at[y * 32 + x]);

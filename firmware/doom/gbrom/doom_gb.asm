@@ -1,26 +1,38 @@
-; Doom display ROM for the mGB cart: color on a CGB / Analogue Pocket in GBC mode, a line-doubled grayscale
+; Doom display ROM for the mGB cart: hi-color on a CGB / Analogue Pocket in GBC mode, a line-doubled grayscale
 ; fallback on the DMG (see the DMG section at the end).
 ;
-; The cart (RP2350) runs Doom and turns each frame into 160x144 2bpp Game Boy tiles. This ROM pulls the frames in
-; over the cart bus with HBlank DMA and shows them, and sends the buttons back to the cart.
+; The cart (RP2350) runs Doom and turns each frame into 160x144 2bpp Game Boy tiles plus palettes. This ROM copies
+; the frames in over the cart bus and shows them, and sends the buttons back to the cart.
+;
+; Hi-color (CGB): the CPU runs in double speed and rewrites palettes 0-2 (24 bytes) in every HBlank, so every
+; line has its own 3 palettes: the cart groups each tile row's 20 tiles into 3 channels and picks, per line and
+; channel, 4 colors for those ~53 pixels. Each HBlank also carries one HBlank-DMA block (16 bytes) of the next
+; frame (128 lines), and VBlank 70 GDMA blocks: a frame (396 blocks) is copied in 2 Game Boy frames (~30 fps).
+; Copy of frame n (into the hidden VRAM bank n & 1):
+;   VBlank 1: attributes (36 blocks) + tiles 0-33 by GDMA; HBlank DMA of tiles 34-161 (lines 0-127)
+;   VBlank 2: tiles 162-231 by GDMA; HBlank DMA of tiles 232-359 (lines 0-127)
+;   VBlank 3: flip to frame n (map + its palettes), request frame n + 2, start frame n + 1's VBlank 1
+; (70 GDMA blocks a VBlank, ~560 us: VBlank 3 has the flip too, and line 0's palettes must be in before line 0.
+; An HBlank DMA is at most 128 blocks.)
+; No interrupts: everything is polled, HBlanks too (halt would skip the HBlank DMA block due meanwhile).
 ;
 ; Cart interface (firmware/doom/src/gb_cart.c):
-;   $0000-$3FFF  this ROM. $3FF0 = number of the last frame the cart has finished (see $3000).
-;                $3F80-$3FBF = the 8 CGB background palettes (the cart's color ramps), loaded at start.
-;   $4000-$7FFF  two frame buffers: $4000 for even frame numbers, $6000 for odd ones. Each is 360 tiles x 16
-;                bytes (tiles 0-239 = rows 0-11, then 240-359 = rows 12-17), then the 18 x 32 attribute map
-;                (palette per tile, and the VRAM bank bit: frame n goes to VRAM bank n & 1), then at +$18C0 the
-;                frame's 8 CGB palettes (64 bytes), loaded in the VBlank that shows it.
+;   $0000-$0FFF  this ROM. $3FF0 = number of the last frame the cart has finished (see $3000).
+;                $3F80-$3FBF = 8 CGB background palettes, loaded at start (gray until the first frame).
+;   $1000/$4000  hi-color frame n & 1: 360 tiles x 16 bytes (tiles 0-239 = rows 0-11, then 240-359 = rows
+;                12-17), at +$1680 the 18 x 32 attribute map (palette 0-2; VRAM bank bit: VRAM bank n & 1),
+;                at +$18C0 the address of the frame's line palettes (2 bytes), at +$18C2 the frame number n
+;                (written last: the frame is there). The line palettes (24 bytes a line, 144 lines) are in one
+;                of 3 buffers ($2900, $5900, $6700), read during display.
+;   $4000/$6000  DMG frame buffers (see the DMG section).
 ;   write $2000  buttons, 1 = pressed: 0 A, 1 B, 2 Select, 3 Start, 4 Right, 5 Left, 6 Up, 7 Down.
-;   write $3000  request frame n (1-255, 0 skipped, 255 wraps to 2 so the parity keeps alternating): the cart
-;                renders its latest Doom frame into buffer n & 1, then sets $3FF0 = n. The ROM requests n + 1
-;                while it is still copying n, so the cart renders in parallel.
+;   write $3000  request frame n (1-255, 0 skipped, 255 wraps to 2 so the parity keeps alternating). CGB: frames
+;                are requested two ahead (n + 2 when n goes on screen); the cart writes them in order.
+;   write $38xx  diagnostics: $3800 = KEY1 after the speed switch, $3801 = lines with late palette writes.
 ;
-; Display: 360 unique tiles. Rows 0-11 use tiles $8000-$8EFF (LCDC.4 = 1); at line 96 LCDC.4 is cleared so rows
-; 12-17 use tiles $9000-$977F. Double buffered with the two VRAM banks: map $9800 shows bank 0 tiles, map $9C00
+; Display: 360 unique tiles, tile t at $8000 + 16t. Rows 0-11 use tiles 0-239 (LCDC.4 = 1); at line 96 LCDC.4 is
+; cleared so rows 12-17 reach 240-255 at $8F00 and 256-359 at $9000 (see MakeMap). Double buffered with the two VRAM banks: map $9800 shows bank 0 tiles, map $9C00
 ; bank 1 tiles (attribute bit 3). A frame is copied into the hidden bank, then LCDC.3 flips the map in VBlank.
-; Copy: 3 HDMA runs of 120 blocks (tiles) + 36 (attributes), one block per HBlank = 396 lines, so a new frame
-; every 3 Game Boy frames.
 ;
 ; Sound: the cart plays Doom's sound and music on VIN, so the APU is on with VIN routed to both sides.
 
@@ -36,6 +48,7 @@ DEF rSCX   EQU $FF43
 DEF rLY    EQU $FF44
 DEF rLYC   EQU $FF45
 DEF rBGP   EQU $FF47
+DEF rKEY1  EQU $FF4D
 DEF rVBK   EQU $FF4F
 DEF rHDMA1 EQU $FF51
 DEF rHDMA2 EQU $FF52
@@ -50,14 +63,22 @@ DEF CART_READY EQU $3FF0
 DEF CART_JOY   EQU $2000
 DEF CART_REQ   EQU $3000
 DEF CART_PAL   EQU $3F80
+DEF CART_DIAG  EQU $3800                   ; write $38xx: diagnostics (A0-A7 say what, data = value)
+
+DEF HC_BUF0    EQU $1000                   ; hi-color buffers (even / odd frames)
+DEF HC_BUF1    EQU $4000
+DEF HC_ATTR    EQU $1680
+DEF HC_PALPTR  EQU $18C0                   ; (2 bytes) the frame's line palettes
+DEF HC_TAG     EQU $18C2                   ; the frame number, once it is there
+DEF PAL_BYTES  EQU 24                      ; palettes 0-2, each line
 
 DEF SPLIT_LINE EQU 96                      ; first line drawn from the $9000 tiles
 DEF LCDC_TOP   EQU %10010001               ; LCD on, tiles $8000, map $9800, BG on
 
 SECTION "VBlank", ROM0[$0040]
-    jp VBlank
+    reti
 SECTION "Stat", ROM0[$0048]
-    jp Stat
+    reti
 
 SECTION "Header", ROM0[$0100]
     nop
@@ -65,13 +86,16 @@ SECTION "Header", ROM0[$0100]
     ds $0150 - @, 0
 
 SECTION "Vars", HRAM
-hLcdc:  ds 1                               ; LCDC for the top of the next frame (map select = shown bank)
-hN:     ds 1                               ; frame being requested / copied
-hVbl:   ds 1                               ; set by every VBlank
+hLcdc:  ds 1                               ; LCDC for the top of the frame (map select = shown bank)
+hN:     ds 1                               ; frame being requested (DMG) / copied (CGB)
+hReq:   ds 1                               ; CGB: last frame requested
 hJoy:   ds 1                               ; buttons last sent
 hJoyAge: ds 1                              ; frames since they were last sent
-hPalHi: ds 1                               ; CGB: high byte of the shown frame's palettes ($58C0 / $78C0)
-hPalNew: ds 1                              ; CGB: load them in the next VBlank (with the map flip)
+hStep:  ds 1                               ; CGB: copy step of frame hN (0 = waiting for the cart)
+hSrc:   ds 1                               ; CGB: high byte of frame hN's buffer
+hPalLo: ds 1                               ; CGB: the shown frame's line palettes
+hPalHi: ds 1
+hLate:  ds 1                               ; CGB: lines this frame whose palette writes ran into mode 3
 hCopying: ds 1                             ; DMG: a frame copy is in progress (or done, waiting to show)
 hInVbl: ds 1                               ; DMG: this VBlank's once-only work is done
 
@@ -111,8 +135,7 @@ Start:
     ld hl, $9C00
     call MakeMap
 
-    ; the cart's 8 palettes
-    ld a, $80
+    ld a, $80                              ; the cart's 8 palettes (gray until the first frame)
     ldh [rBCPS], a
     ld hl, CART_PAL
     ld b, 64
@@ -122,124 +145,250 @@ Start:
     dec b
     jr nz, .pal
 
-    ; sound: APU on, VIN to both sides at full volume, no Game Boy channels
-    ld a, $80
+    ld a, $80                              ; sound: APU on, VIN to both sides, no Game Boy channels
     ldh [rNR52], a
     xor a
     ldh [rNR51], a
     ld a, $FF
     ldh [rNR50], a
 
+    xor a                                  ; double speed (palette writes for 4 palettes fit an HBlank)
+    ldh [rIE], a
+    ld a, $30
+    ldh [rP1], a
+    ld a, 1
+    ldh [rKEY1], a
+    stop
+    ldh a, [rKEY1]                         ; diagnostics: speed (bit 7 = double)
+    ld [CART_DIAG + 0], a
+
     xor a
     ldh [rSCX], a
     ldh [rSCY], a
     ldh [hN], a
-    ldh [hVbl], a
     ldh [hJoy], a
     ldh [hJoyAge], a
-    ldh [hPalNew], a
+    ldh [hStep], a
     ld [CART_JOY], a
-    ld a, SPLIT_LINE - 1
-    ldh [rLYC], a
-    ld a, %01000000                        ; STAT interrupt on LY = LYC
+    ld a, LOW(CART_PAL)                    ; nothing shown yet: any 24 x 144 bytes will do (the screen is blank)
+    ldh [hPalLo], a
+    ld a, HIGH(CART_PAL) - $10
+    ldh [hPalHi], a
+    xor a
+    ldh [hReq], a
+    xor a                                  ; no interrupts: HBlanks are polled (see WaitHblank)
     ldh [rSTAT], a
+    ldh [rIE], a
     ld a, LCDC_TOP
     ldh [hLcdc], a
     ldh [rLCDC], a
+    call Request                           ; frames 1 and 2
+    call Request
+    ld a, 1
+    ldh [hN], a                            ; copy frame 1 first
+
+; ---- one Game Boy frame: VBlank work, then 143 HBlanks of palette writes
+Frame:
+.vbl:
+    ldh a, [rSTAT]
+    and 3
+    cp 1
+    jr nz, .vbl
+    ldh a, [rHDMA5]                        ; diagnostics: HBlank DMA left at VBlank ($FF = done)
+    ld [CART_DIAG + 3], a
+    ldh a, [hLate]                         ; diagnostics: the last frame's late lines
+    ld [CART_DIAG + 1], a
     xor a
-    ldh [rIF], a
-    ld a, %00000011                        ; VBlank, STAT
-    ldh [rIE], a
-    ei
+    ldh [hLate], a
+    call CopyStep                          ; 100 GDMA blocks of a frame (~800 us), maybe the flip, HBlank DMA
+    call Joypad
 
-    call Request                           ; frame 1
-MainLoop:
-.ready:                                    ; wait for the cart to finish frame hN
-    ld a, [CART_READY]
-    ld b, a
-    ldh a, [hN]
-    cp b
-    jr nz, .ready
-
-    ldh a, [hN]                            ; frame n: VRAM bank n & 1 (the one not on screen)
-    and 1
-    ldh [rVBK], a
-    swap a                                 ; buffer n & 1: $4000 (even) or $6000 (odd)
-    add a
-    add $40
+    ldh a, [hPalLo]                        ; line 0's palettes, and the top-of-frame LCDC
+    ld l, a
+    ldh a, [hPalHi]
     ld h, a
-    ld l, 0
-    push hl
-    ld de, $8000
-    ld c, 120 - 1
-    call Hdma                              ; tiles 0-119
-    pop hl
-    push hl
-    ld bc, $0780
-    add hl, bc
-    ld de, $8780
-    ld c, 120 - 1
-    call Hdma                              ; tiles 120-239
-    ldh a, [hN]
-    ld b, a                                ; (Request changes hN)
-    push bc
-    call Request                           ; the cart renders the next frame while the rest copies
-    pop bc
-    pop hl
-    push hl
-    push bc
-    ld bc, $0F00
-    add hl, bc
-    ld de, $9000
-    ld c, 120 - 1
-    call Hdma                              ; tiles 240-359
-    pop bc
-    pop hl
-    ld a, 1                                ; attributes live in VRAM bank 1, in the map of frame n's bank
-    ldh [rVBK], a
-    push bc
-    ld bc, $1680
-    add hl, bc
-    pop bc
-    ld a, b
-    and 1
-    ld de, $9800
-    jr z, .map
-    ld de, $9C00
-.map:
-    ld c, 36 - 1
-    call Hdma
+    ld c, LOW(rBCPD)
+    ld a, $80
+    ldh [rBCPS], a
+    REPT PAL_BYTES
+    ld a, [hli]
+    ldh [c], a
+    ENDR
+    ldh a, [rLY]                           ; diagnostics: the line the VBlank work ended on (144-153 = in time)
+    ld [CART_DIAG + 2], a
+    ldh a, [hLcdc]
+    ldh [rLCDC], a
+    res 4, a
+    ld d, a                                ; LCDC from line 96 on
 
-    ld a, b                                ; its palettes: buffer + $18C0 ($58C0 even, $78C0 odd)
-    and 1
-    swap a
-    add a
-    add $58
-    ldh [hPalHi], a
-    ld a, b                                ; show it from the next VBlank
+    ld a, $80                              ; (line 0's writes ended in VBlank: index back to 0)
+    ldh [rBCPS], a
+    ld b, SPLIT_LINE - 1                   ; HBlanks of lines 0-94: palettes of lines 1-95
+.top:
+    call LinePalettes
+    dec b
+    jr nz, .top
+    call WaitHblank                        ; HBlank of line 95: the lower tile block, then line 96's palettes
+    ld a, d
+    ldh [rLCDC], a
+    REPT PAL_BYTES
+    ld a, [hli]
+    ldh [c], a
+    ENDR
+    ld a, $80
+    ldh [rBCPS], a
+    ld b, 143 - SPLIT_LINE                 ; HBlanks of lines 96-142: palettes of lines 97-143
+.bottom:
+    call LinePalettes
+    dec b
+    jr nz, .bottom
+    jp Frame
+
+; Waits for the next HBlank, then writes palettes 0-2 (24 bytes from hl). Window: HBlank + OAM scan = 142
+; double-speed cycles; this takes the polling latency (<= 10), the HBlank DMA block (16) and 96.
+LinePalettes:
+    call WaitHblank
+    REPT PAL_BYTES
+    ld a, [hli]
+    ldh [c], a
+    ENDR
+    ld a, $80                              ; index back to palette 0 for the next line, while still in mode 2
+    ldh [rBCPS], a                         ; (a write during mode 3 may not take)
+    ldh a, [rSTAT]                         ; already drawing (mode 3)? the index reset may have been lost
+    and 3
+    cp 3
+    ret nz
+    ldh a, [hLate]
+    inc a
+    ldh [hLate], a
+    ret
+
+; Copy steps (see the top): hStep 0 = frame hN not there yet, 1 = VBlank 1 next, 2 = VBlank 2 next,
+; 3 = flip next (then straight on to the next frame's VBlank 1, if it is there).
+CopyStep:
+    ldh a, [hStep]
+    cp 3
+    jr nz, .notflip
+    ldh a, [hN]                            ; flip to frame n: its map, and its line palettes
     and 1
     add a
     add a
     add a
     or LCDC_TOP
     ldh [hLcdc], a
-    ld a, 1
-    ldh [hPalNew], a                       ; with its palettes, in the same VBlank
-    call WaitVbl
-    jr MainLoop
-
-; next frame number (1-255, skipping 0) -> hN, and ask the cart for it
-Request:
-    ldh a, [hN]
+    ldh a, [hSrc]
+    add HIGH(HC_PALPTR)
+    ld h, a
+    ld l, LOW(HC_PALPTR)
+    ld a, [hli]
+    ldh [hPalLo], a
+    ld a, [hl]
+    ldh [hPalHi], a
+    call Request                           ; n + 2: the buffers of frame n - 1 are free now
+    ldh a, [hN]                            ; on to frame n + 1
     inc a
-    jr nz, .ok
-    ld a, 2                                ; 255 -> 2: n & 1 must keep alternating
-.ok:
+    jr nz, .nz
+    ld a, 2
+.nz:
     ldh [hN], a
-    ld [CART_REQ], a
+    xor a
+    ldh [hStep], a
+.notflip:
+    ldh a, [hStep]
+    and a
+    jr nz, .go
+    ldh a, [hN]                            ; waiting: has the cart written frame hN?
+    and 1
+    ld a, HIGH(HC_BUF0)
+    jr z, .even
+    ld a, HIGH(HC_BUF1)
+.even:
+    ldh [hSrc], a
+    ld h, a
+    ld l, LOW(HC_TAG)
+    add HIGH(HC_TAG)
+    ld h, a
+    ldh a, [hN]
+    cp [hl]
+    ret nz
+    ld a, 1
+    ldh [hStep], a
+.go:
+    ldh a, [hSrc]
+    ld h, a
+    ldh a, [hStep]
+    cp 2
+    jr z, .s2
+    ld a, 1                                ; VBlank 1: attributes -> bank 1, the map of frame n's bank
+    ldh [rVBK], a
+    ld a, h
+    add HIGH(HC_ATTR)
+    ld h, a
+    ld l, LOW(HC_ATTR)
+    ldh a, [hN]
+    and 1
+    ld de, $9800
+    jr z, .map
+    ld de, $9C00
+.map:
+    ld c, 36
+    call Gdma
+    ldh a, [hN]                            ; tiles: VRAM bank n & 1, tile t at $8000 + 16t
+    and 1
+    ldh [rVBK], a
+    ldh a, [hSrc]
+    ld h, a
+    ld l, 0
+    ld de, $8000
+    ld c, 34                               ; tiles 0-33
+    call Gdma
+    ldh a, [hSrc]
+    add $02
+    ld h, a
+    ld l, $20
+    ld de, $8220
+    ld c, 128                              ; tiles 34-161, one block each HBlank (lines 0-127)
+    call Hdma
+    jr .next
+.s2:
+    ldh a, [hN]
+    and 1
+    ldh [rVBK], a
+    ld a, h
+    add $0A
+    ld h, a
+    ld l, $20
+    ld de, $8A20
+    ld c, 70                               ; tiles 162-231
+    call Gdma
+    ldh a, [hSrc]
+    add $0E
+    ld h, a
+    ld l, $80
+    ld de, $8E80
+    ld c, 128                              ; tiles 232-359, one block each HBlank (lines 0-127)
+    call Hdma
+.next:
+    ld hl, hStep
+    inc [hl]
     ret
 
-; HBlank DMA of c + 1 blocks of 16 bytes from hl to de in the current VRAM bank; returns when done
+; Returns at the start of the next HBlank: waits for mode 3 (this line's drawing), then mode 0. Polled, not halt:
+; an HBlank DMA block due while the CPU is halted is skipped, not delayed.
+WaitHblank:
+.m3:
+    ldh a, [rSTAT]
+    and 3
+    cp 3
+    jr nz, .m3
+.m0:
+    ldh a, [rSTAT]
+    and 3
+    jr nz, .m0
+    ret
+
+; HBlank DMA of c blocks (at most 128: the length field is 7 bits) from hl to de: one block at the start of each
+; HBlank from the next one on
 Hdma:
     ld a, h
     ldh [rHDMA1], a
@@ -249,53 +398,40 @@ Hdma:
     ldh [rHDMA3], a
     ld a, e
     ldh [rHDMA4], a
+    dec c
     ld a, c
     or $80
     ldh [rHDMA5], a
-.wait:
-    ldh a, [rHDMA5]                        ; $FF when finished
+    ret
+
+; General-purpose DMA of c blocks of 16 bytes from hl to de (CPU paused meanwhile: 8 us a block)
+Gdma:
+    ld a, h
+    ldh [rHDMA1], a
+    ld a, l
+    ldh [rHDMA2], a
+    ld a, d
+    ldh [rHDMA3], a
+    ld a, e
+    ldh [rHDMA4], a
+    dec c
+    ld a, c
+    ldh [rHDMA5], a
+    ret
+
+; CGB: next frame number (1-255, skipping 0) -> hReq, and ask the cart for it
+Request:
+    ldh a, [hReq]
     inc a
-    jr nz, .wait
+    jr nz, .ok
+    ld a, 2                                ; 255 -> 2: n & 1 must keep alternating
+.ok:
+    ldh [hReq], a
+    ld [CART_REQ], a
     ret
 
-WaitVbl:
-    xor a
-    ldh [hVbl], a
-.w:
-    ldh a, [hVbl]
-    and a
-    jr z, .w
-    ret
-
-; VBlank: top-of-frame LCDC (tile block + which map), then the buttons
-VBlank:
-    push af
-    push bc
-    ldh a, [hLcdc]
-    ldh [rLCDC], a
-    ldh a, [hPalNew]                       ; a new frame: its 8 palettes (64 bytes from the cart, ~270 cycles)
-    and a
-    jr z, .nopal
-    xor a
-    ldh [hPalNew], a
-    push hl
-    ldh a, [hPalHi]
-    ld h, a
-    ld l, $C0
-    ld a, $80
-    ldh [rBCPS], a
-    ld c, LOW(rBCPD)
-    ld b, 64
-.pal:
-    ld a, [hli]
-    ldh [c], a
-    dec b
-    jr nz, .pal
-    pop hl
-.nopal:
-    ld a, 1
-    ldh [hVbl], a
-
+; buttons -> the cart, on change and every 16 frames
+Joypad:
     ld a, $20                              ; d-pad
     ldh [rP1], a
     ldh a, [rP1]
@@ -316,42 +452,23 @@ VBlank:
     ld b, a
     ld a, $30
     ldh [rP1], a
-    ldh a, [hJoyAge]                       ; send on change, and every 16 frames anyway
+    ldh a, [hJoyAge]
     inc a
     ldh [hJoyAge], a
     and $0F
     jr z, .send
     ldh a, [hJoy]
     cp b
-    jr z, .done
+    ret z
 .send:
     ld a, b
     ldh [hJoy], a
     ld [CART_JOY], a
-.done:
-    pop bc
-    pop af
-    reti
+    ret
 
-; line SPLIT_LINE - 1: once its pixels are drawn (mode 3 -> 0), switch to the $9000 tile block
-Stat:
-    push af
-.m3:
-    ldh a, [rSTAT]
-    and 3
-    cp 3
-    jr nz, .m3
-.m0:
-    ldh a, [rSTAT]
-    and 3
-    jr nz, .m0
-    ldh a, [rLCDC]
-    res 4, a
-    ldh [rLCDC], a
-    pop af
-    reti
-
-; tile numbers for a 20x18 map at hl: rows 0-11 = 0-239, rows 12-17 = 0-119
+; tile numbers for a 20x18 map at hl: 0-255, then 0-103. Tile t is at $8000 + 16t for all 360 (one block): rows
+; 0-11 with LCDC.4 = 1 reach 0-239 there; rows 12-17 with LCDC.4 = 0 reach 240-255 at $8F00 (signed -16..-1) and
+; 256-359 at $9000 (0-103)
 MakeMap:
     ld c, 0                                ; tile number
     ld d, 18                               ; rows left
@@ -360,14 +477,9 @@ MakeMap:
 .col:
     ld a, c
     ld [hli], a
-    inc c
+    inc c                                  ; (wraps after 255: rows 12-17 use 240-255, then 0-103)
     dec b
     jr nz, .col
-    ld a, d
-    cp 18 - 11                             ; row 11 just done: restart numbering
-    jr nz, .next
-    ld c, 0
-.next:
     push bc
     ld bc, 12                              ; to the next 32-wide map row
     add hl, bc
