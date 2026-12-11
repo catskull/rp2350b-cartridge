@@ -735,7 +735,7 @@ void __no_inline_not_in_flash_func(new_frame_stuff)() {
 
 // Colors (CGB hi-color): every line has its own palettes 0-2. Each tile row's 20 tiles are grouped into 3
 // channels by mean color (k-means); then for each line and channel the 4 colors are the means of 4 brightness
-// bands of that line's pixels in those tiles (~53 pixels a palette), and each pixel takes its band's color. In a level the whole
+// bands of that line's pixels in those tiles (~53 pixels a palette), and each pixel takes the nearest. In a level the whole
 // 320x200 screen is shown, Doom's status bar included (the DMG keeps its own number HUD: its 72 lines are too few).
 
 #define LUMA(r, g, b) (((r) * 77 + (g) * 150 + (b) * 29) >> 8)
@@ -844,8 +844,8 @@ static void __not_in_flash_func(hicolor_tile_row)(uint8_t *buf, int ty) {
     }
     for (int tx = 0; tx < 20; tx++) buf[GB_HC_ATTR + ty * 32 + tx] = ch[tx];
 
-    // 2. each line and channel: 4 colors = the means of 4 equal brightness bands of its pixels, and each pixel
-    //    takes its band's color (one pass: a nearest-color search or k-means refinement cost several times more)
+    // 2. each line and channel: 4 colors = the means of 4 equal brightness bands of its pixels, then each pixel
+    //    takes the nearest of the 4 (one pass: a k-means refinement would cost several times more)
     for (int y = 0; y < 8; y++) {
         uint8_t *pal = buf + GB_HC_PAL + (ty * 8 + y) * GB_HC_PAL_LINE;
         static uint8_t idx[160], lum[160];
@@ -865,12 +865,19 @@ static void __not_in_flash_func(hicolor_tile_row)(uint8_t *buf, int ty) {
                             int b = ((lum[x] - lo) * inv) >> 16;
                             const uint8_t *p = line + 3 * x;
                             acc[b][0] += p[0]; acc[b][1] += p[1]; acc[b][2] += p[2]; acc[b][3]++;
-                            idx[x] = (uint8_t)b;     // each pixel: its brightness band's color
                         }
                 for (int k = 0; k < 4; k++) {
                     if (acc[k][3]) for (int q = 0; q < 3; q++) col[k][q] = acc[k][q] / acc[k][3];
                     else for (int q = 0; q < 3; q++) col[k][q] = lo + (hi - lo) * (2 * k + 1) / 8;   // unused: gray
                 }
+                for (int tx = 0; tx < 20; tx++)      // each pixel: the nearest of the 4
+                    if (ch[tx] == c)
+                        for (int x = tx * 8; x < tx * 8 + 8; x++) {
+                            const uint8_t *p = line + 3 * x;
+                            int b = 0, bd = cdist(p, col[0]);
+                            for (int k = 1; k < 4; k++) { int e = cdist(p, col[k]); if (e < bd) { bd = e; b = k; } }
+                            idx[x] = (uint8_t)b;
+                        }
             }
             for (int k = 0; k < 4; k++) {
                 uint16_t v = rgb555(col[k][0], col[k][1], col[k][2]);

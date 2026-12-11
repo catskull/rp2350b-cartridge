@@ -43,7 +43,8 @@ USB up for 2 s at every boot, so it can always be reflashed. To change rp2040-do
   and published on request: tiles + attributes into buffer n & 1, line palettes into one of 3 palette buffers.
 - `src/gb_video.c`: rp2040-doom's `i_video.c` with the VGA output replaced. Each frame is composed line by line
   and scaled to 160x144. CGB: each tile row's 20 tiles are grouped into 3 color channels (k-means on the tile
-  means); for every line and channel, 4 colors are the means of 4 brightness bands of its pixels. DMG: 160x72
+  means); for every line and channel, 4 colors are the means of 4 brightness bands of its pixels, and each
+  pixel takes the nearest. The RP2350 runs at 250 MHz (1.20 V, flash at clk_sys / 3) so this keeps up at 30 fps. DMG: 160x72
   grayscale, and in a level a small number HUD in place of the status bar (unreadable at that size).
 - `gbrom/doom_gb.asm`: the Game Boy side. CGB: double speed, and in every HBlank one HBlank-DMA block of the next
   frame (into the VRAM bank not on screen) followed by the next line's 3 palettes (24 bytes); 70 GDMA blocks in

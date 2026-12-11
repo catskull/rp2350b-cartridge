@@ -70,7 +70,7 @@ index a7529243..a0dd6dac 100644
      add_library(tiny_settings INTERFACE)
      target_compile_definitions(tiny_settings INTERFACE
 diff --git a/src/i_main.c b/src/i_main.c
-index 13fe30a5..8aee3366 100644
+index 13fe30a5..fb2869f5 100644
 --- a/src/i_main.c
 +++ b/src/i_main.c
 @@ -40,6 +40,9 @@
@@ -92,7 +92,7 @@ index 13fe30a5..8aee3366 100644
  #include "pico/binary_info.h"
  bi_decl(bi_3pins_with_names(PICO_AUDIO_I2S_DATA_PIN, "I2S DIN", PICO_AUDIO_I2S_CLOCK_PIN_BASE, "I2S BCK", PICO_AUDIO_I2S_CLOCK_PIN_BASE+1, "I2S LRCK"));
  #endif
-@@ -63,7 +66,18 @@ int main(int argc, char **argv)
+@@ -63,7 +66,23 @@ int main(int argc, char **argv)
      myargc = argc;
      myargv = argv;
  #endif
@@ -101,10 +101,15 @@ index 13fe30a5..8aee3366 100644
 +    gb_cart_early_init();
 +#endif
 +#if PICO_ON_DEVICE && DOOM_GB
-+    // mGB cart: the clock the bring-up firmware runs (and the bus engine was verified) at, default flash timing
-+    vreg_set_voltage(VREG_VOLTAGE_1_15);
++    // mGB cart: 250 MHz at 1.20 V. Flash (QMI) slowed to clk_sys / 3 (~83 MHz) with an RX delay of 2 first, so it
++    // never runs faster than it does at boot. (Doom's own 270 MHz at 1.30 V crashed this module.)
++    vreg_set_voltage(VREG_VOLTAGE_1_20);
 +    busy_wait_us(2000);
-+    set_sys_clock_khz(200000, true);
++    hw_write_masked(&qmi_hw->m[0].timing,
++                    ((3u << QMI_M0_TIMING_CLKDIV_LSB) & QMI_M0_TIMING_CLKDIV_BITS) |
++                    ((2u << QMI_M0_TIMING_RXDELAY_LSB) & QMI_M0_TIMING_RXDELAY_BITS),
++                    QMI_M0_TIMING_CLKDIV_BITS | QMI_M0_TIMING_RXDELAY_BITS);
++    set_sys_clock_khz(250000, true);
 +    gb_stage(2);
 +    gb_cart_init();
 +    gb_stage(3);
@@ -112,7 +117,7 @@ index 13fe30a5..8aee3366 100644
  #if PICO_RP2350
      uint clkdiv = 3;
      uint rxdelay = 2;
-@@ -88,9 +102,12 @@ int main(int argc, char **argv)
+@@ -88,9 +107,12 @@ int main(int argc, char **argv)
      gpio_put(PICO_SMPS_MODE_PIN, 1);
  #endif
  #endif

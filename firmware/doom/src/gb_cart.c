@@ -27,6 +27,7 @@
 #include "hardware/watchdog.h"
 #include "pico/stdio_usb.h"
 #include "hardware/structs/busctrl.h"
+#include "hardware/structs/qmi.h"
 #include "gbbus.pio.h"
 #include "gb_cart.h"
 
@@ -502,6 +503,8 @@ void gb_cart_poll(void) {
         printf("HBlank DMA left at the last VBlanks (HDMA5, ff = done):");
         for (int j = 0; j < 8; j++) printf(" %02x", hdma_hist[(hdma_i + j) & 7]);
         printf("\n");
+        printf("clk_sys %lu MHz, flash clkdiv %lu\n", (unsigned long)(clock_get_hz(clk_sys) / 1000000),
+               (unsigned long)((qmi_hw->m[0].timing & QMI_M0_TIMING_CLKDIV_BITS) >> QMI_M0_TIMING_CLKDIV_LSB));
         printf("frame requests: %lu queued, %lu served, %lu lost (queue full)\n", (unsigned long)req_head,
                (unsigned long)req_tail, (unsigned long)req_lost);
         printf("VBlank work ended on line %u; %lu VBlanks ran into the screen (up to line %lu)\n", gb_diag[2],
