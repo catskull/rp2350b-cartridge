@@ -3,6 +3,8 @@
 
   python3 patch_mgb.py [--vin] [in.gb] [out.gb]
       defaults: ../roms/mGB_1_3_3.gb -> build/mGB_1_3_3_cart.gb (or build/mGB_1_3_3_cart_vin.gb with --vin)
+      The default input is downloaded from trash80's mGB repository (GPL-2.0, https://github.com/trash80/mGB)
+      the first time and checked against its SHA-256. It is not part of this repository.
 
 MGB-1: _asmUpdateMidiBuffer (2DFF) is called once per main-loop pass and takes one byte from the link-port
        ring buffer. Its first 4 bytes become a jump to a hook in unused bank-1 space (7E00), which reads the
@@ -18,10 +20,26 @@ MGB-3: only with --vin: the one NR50 write (main(), 2778: ld a,#0x77) becomes FF
 Addresses come from mGB.map / mGB.lst in trash80's mGB_1_3_3-source.zip; every patched site is checked
 against the expected original bytes first.
 """
+import hashlib
 import os
 import sys
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+MGB_URL = "https://raw.githubusercontent.com/trash80/mGB/197b3b596064fbbbd1e2038bb829601c30c2c14e/Releases/mGB_1_3_3.gb"
+MGB_SHA256 = "f1404637569a01481e3569bbb12fb55eb18bb426da9390611bc9f7bdc6d0563a"
+
+
+def fetch_mgb(path):
+    """Download mGB 1.3.3 to path (if it isn't there) and check it."""
+    if not os.path.exists(path):
+        print(f"downloading mGB 1.3.3 from {MGB_URL}")
+        data = urllib.request.urlopen(MGB_URL, timeout=60).read()
+        if hashlib.sha256(data).hexdigest() != MGB_SHA256:
+            raise SystemExit("downloaded mGB ROM: SHA-256 mismatch")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
 
 ROM_LEN = 0x10000
 HOOK = 0x7E00                       # bank 1: data ends at 71A7, the rest is FF filler
@@ -69,6 +87,8 @@ def main():
     vin = "--vin" in args
     args = [a for a in args if a != "--vin"]
     src = args[0] if args else os.path.join(HERE, "..", "roms", "mGB_1_3_3.gb")
+    if not args:
+        fetch_mgb(src)
     dst = args[1] if len(args) > 1 else os.path.join(HERE, "build", f"mGB_1_3_3_cart{'_vin' if vin else ''}.gb")
     d = bytearray(open(src, "rb").read())
     if len(d) != ROM_LEN or d[0x147] != 0x02:

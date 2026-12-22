@@ -4,6 +4,9 @@ Shareware Doom runs on the cart's RP2350 and uses the Game Boy as its screen, sp
 [rp2040-doom](https://github.com/kilograham/rp2040-doom) (GPL-2.0; submodule, with our changes in
 `patches/rp2040-doom-gameboy.patch`). Close JP1 for VIN sound.
 
+Licence: the patch and `src/gb_video.c` are derived from rp2040-doom and stay GPL-2.0-or-later (`COPYING`), and so
+is the built firmware. The other files here are Unlicense, like the rest of the repository.
+
 - **Game Boy Color / Analogue Pocket in GBC mode:** 160x144 hi-color (3 palettes of 4 colors for every line),
   ~30 fps, Doom's own status bar.
 - **DMG / Pocket in GB mode:** 160x72 grayscale with every line shown twice; the HUD shows numbers only.
