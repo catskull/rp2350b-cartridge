@@ -89,12 +89,16 @@ static uint32_t usb_bytes, din_bytes, midi_sense, midi_clock, midi_sysex, din_la
 
 // ROMs embedded at build time (gbrom.S, in .data so they live in RAM: core 1 must not touch flash).
 extern const uint8_t rom_mgb[], rom_mgb_end[], rom_mgbvin[], rom_mgbvin_end[], rom_test[], rom_test_end[], rom_midi[], rom_midi_end[];
+extern const uint8_t rom_extra[], rom_extra_end[];   // only with build.sh path/to/game.gb
 typedef struct { const char *name; const uint8_t *data, *end; bool regs; } rom_t;
 static const rom_t ROMS[] = {               // regs: serve the MIDI register interface (FW-D2 "mGB mode")
     {"mGB 1.3.3 (cart MIDI patch)", rom_mgb, rom_mgb_end, true},
     {"mGB 1.3.3 + VIN (NR50 FF)", rom_mgbvin, rom_mgbvin_end, true},
     {"MIDI monitor", rom_midi, rom_midi_end, true},
     {"cart test", rom_test, rom_test_end, false},
+#ifdef ROM_EXTRA_NAME
+    {ROM_EXTRA_NAME, rom_extra, rom_extra_end, false},   // build.sh path/to/game.gb
+#endif
 };
 #define NROMS (sizeof ROMS / sizeof ROMS[0])
 static uint rom_sel = 0;                       // takes effect at the next cart start; saved in flash

@@ -1,0 +1,17 @@
+// Linked into the Game Gear firmware: the display ROM (the Doom one, retitled) and the game.
+    .section .rodata.display_rom, "a"
+    .balign 4
+    .global display_rom
+display_rom:
+    .incbin "@DISPLAY_ROM@", 0, 16384
+
+    .section .rodata.game_rom, "a"
+    .balign 16
+    .global game_rom
+game_rom:
+    .incbin "@GAME_ROM@"
+game_rom_end:
+    .balign 4
+    .global game_rom_size
+game_rom_size:
+    .word game_rom_end - game_rom

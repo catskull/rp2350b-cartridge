@@ -4,3 +4,6 @@
 [submodule "firmware/emu/Peanut-GB"]
 	path = firmware/emu/Peanut-GB
 	url = https://github.com/deltabeard/Peanut-GB
+[submodule "firmware/gg/pico-smsplus"]
+	path = firmware/gg/pico-smsplus
+	url = https://github.com/fhoedemakers/pico-smsplus

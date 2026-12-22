@@ -18,3 +18,4 @@ rom_midi_end:
 rom_mgbvin:
 .incbin "@GBROM_MGBVIN@"
 rom_mgbvin_end:
+@GBROM_EXTRA_ASM@
