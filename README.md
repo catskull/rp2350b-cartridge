@@ -1,8 +1,9 @@
-# mGB Cart
+# RP2350B Cartridge
 
-A Game Boy cartridge built around one RP2350B microcontroller (a Waveshare Core2350B2 module). The cart serves
+A Game Boy cartridge built around one RP2350B microcontroller (a Waveshare Core2350B2 module). It started as a
+cartridge for [mGB](https://github.com/trash80/mGB), the Game Boy MIDI synth. The cart serves
 ROMs to the Game Boy straight from the RP2350's RAM, is its own MIDI interface (USB-MIDI and DIN MIDI) for
-[mGB](https://github.com/trash80/mGB), and can play audio into the Game Boy's mixer through the cartridge VIN pin.
+mGB, and can play audio into the Game Boy's mixer through the cartridge VIN pin.
 Because the cart is a fast computer on the Game Boy's bus, it can also run whole games itself and use the Game
 Boy as screen, speaker and buttons.
 
