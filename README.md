@@ -1,5 +1,9 @@
 # RP2350B Cartridge
 
+[![RP2350B Game Boy Cartridge: it runs Doom (video)](docs/video-thumbnail.jpg)](https://youtu.be/UbpIMMXI1sw)
+
+▶ **Video:** [RP2350B Game Boy Cartridge](https://youtu.be/UbpIMMXI1sw)
+
 A Game Boy cartridge built around one RP2350B microcontroller (a Waveshare Core2350B2 module). It started as a
 cartridge for [mGB](https://github.com/trash80/mGB), the Game Boy MIDI synth. The cart serves
 ROMs to the Game Boy straight from the RP2350's RAM, is its own MIDI interface (USB-MIDI and DIN MIDI) for
