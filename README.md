@@ -22,7 +22,6 @@ Each folder builds one UF2 image (`./build.sh`; Pico SDK, Arm GNU toolchain, RGB
 | [`firmware/gamepad`](firmware/gamepad) | The Game Boy as a USB game controller and speaker. |
 | [`firmware/testrom`](firmware/testrom) | Game Boy test ROMs (cart test, MIDI monitor), built with RGBDS. |
 | [`firmware/mgbpatch`](firmware/mgbpatch) | Binary patch for mGB 1.3.3: MIDI from the cart register, optional VIN mixing. Downloads the mGB ROM. |
-| [`firmware/arduinoboy_midi_test`](firmware/arduinoboy_midi_test) | Test firmware turning an Arduinoboy Pro into a USB-MIDI to serial MIDI adapter. |
 
 Flashing: hold BOOTSEL while plugging in USB (or open the console at 1200 baud), then copy the UF2 to the
 RP2350 drive. On macOS use `cp -X`.
